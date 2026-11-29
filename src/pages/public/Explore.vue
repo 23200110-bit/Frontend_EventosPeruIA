@@ -1,7 +1,11 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import EventCard from '@/components/events/EventCard.vue'
 import { eventService } from '@/services/eventService'
+
+const route = useRoute()
+const router = useRouter()
 
 const events = ref([])
 const categories = ref([])
@@ -18,6 +22,35 @@ const filter = reactive({
   to: ''
 })
 
+function queryToFilter() {
+  const q = route.query
+  filter.query = q.query || ''
+
+  // Validar categoryId: debe ser entero >= 1
+  const catId = q.categoryId ? Number(q.categoryId) : null
+  filter.categoryId = (Number.isInteger(catId) && catId >= 1) ? catId : null
+
+  filter.city = q.city || ''
+  filter.from = q.from || ''
+  filter.to = q.to || ''
+
+  // Validar page: debe ser entero >= 1
+  const pageNum = q.page ? Number(q.page) : 1
+  page.value = (Number.isInteger(pageNum) && pageNum >= 1) ? pageNum : 1
+}
+
+function filterToQuery() {
+  const query = {
+    ...(filter.query && { query: filter.query }),
+    ...(filter.categoryId && { categoryId: String(filter.categoryId) }),
+    ...(filter.city && { city: filter.city }),
+    ...(filter.from && { from: filter.from }),
+    ...(filter.to && { to: filter.to }),
+    ...(page.value > 1 && { page: String(page.value) })
+  }
+  return query
+}
+
 async function search(reset = true) {
   if (reset) page.value = 1
   busy.value = true
@@ -29,6 +62,7 @@ async function search(reset = true) {
       filter
     })
     next.value = events.value.length === 12
+    await router.replace({ query: filterToQuery() })
   } catch (e) {
     error.value = e.message
     events.value = []
@@ -59,7 +93,8 @@ onMounted(async () => {
   } catch (e) {
     error.value = e.message
   }
-  await search()
+  queryToFilter()
+  await search(false)
 })
 </script>
 

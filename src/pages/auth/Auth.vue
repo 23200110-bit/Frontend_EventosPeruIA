@@ -15,6 +15,7 @@ const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const showPassword = ref(false)
+const showConfirmPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
@@ -188,13 +189,24 @@ async function submit() {
           v-if="register"
           v-model="confirmPassword"
           outlined
-          type="password"
+          :type="showConfirmPassword ? 'text' : 'password'"
           label="Confirmar contraseña"
           autocomplete="new-password"
           maxlength="128"
           :rules="[required, (value) => value === password || 'Las contraseñas deben coincidir.']"
           lazy-rules
-        />
+        >
+          <template #append>
+            <q-btn
+              flat
+              round
+              dense
+              :icon="showConfirmPassword ? 'visibility_off' : 'visibility'"
+              :aria-label="showConfirmPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              @click="showConfirmPassword = !showConfirmPassword"
+            />
+          </template>
+        </q-input>
         <q-btn
           type="submit"
           unelevated

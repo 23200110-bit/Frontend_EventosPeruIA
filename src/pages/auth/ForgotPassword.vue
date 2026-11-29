@@ -15,6 +15,7 @@ const busy = ref(false)
 const error = ref('')
 const message = ref('')
 const done = ref(false)
+const linkInvalid = ref(false)
 
 const resetting = computed(() => !!token.value)
 const validEmail = computed(() => required(email.value) === true && emailRule(email.value) === true)
@@ -53,6 +54,7 @@ async function resetPassword() {
   if (busy.value || !validPassword.value) return
   busy.value = true
   error.value = ''
+  linkInvalid.value = false
   message.value = ''
   try {
     const result = await authService.resetPassword({
@@ -67,9 +69,21 @@ async function resetPassword() {
     confirmPassword.value = ''
   } catch (failure) {
     error.value = failure.message
+    // El backend responde 400 «El enlace es inválido, expiró o ya fue utilizado.»
+    linkInvalid.value = failure.status === 400 && /enlace/i.test(failure.message || '')
   } finally {
     busy.value = false
   }
+}
+
+function requestNewLink() {
+  linkInvalid.value = false
+  token.value = ''
+  password.value = ''
+  confirmPassword.value = ''
+  error.value = ''
+  message.value = ''
+  window.history.replaceState(null, '', window.location.pathname)
 }
 </script>
 
@@ -92,7 +106,12 @@ async function resetPassword() {
         }}
       </p>
 
-      <q-banner v-if="error" class="error" role="alert">{{ error }}</q-banner>
+      <q-banner v-if="error" class="error" role="alert">
+        {{ error }}
+        <template v-if="linkInvalid && resetting" #action>
+          <q-btn flat no-caps label="Pedir un enlace nuevo" @click="requestNewLink" />
+        </template>
+      </q-banner>
       <q-banner v-if="message" class="success" role="status">{{ message }}</q-banner>
 
       <q-form v-if="!done && !resetting" class="form-stack" @submit="requestLink">

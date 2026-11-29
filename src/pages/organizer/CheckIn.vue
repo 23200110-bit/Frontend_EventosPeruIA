@@ -235,7 +235,6 @@ async function processValidation(rawCode, method) {
       eventoId: eventId,
       codigoTicket: code,
       metodoIngreso: method,
-      validadoPorId: session.user?.userId || session.user?.id || 1,
       dispositivo: method === 'QR' ? 'Escáner Cámara Web' : 'Terminal Manual'
     }
 
@@ -267,7 +266,13 @@ async function processValidation(rawCode, method) {
       manualCode.value = ''
     }
   } catch (e) {
-    const reason = e.message || 'Entrada inválida o ya utilizada.'
+    let reason = e.message || 'Entrada inválida o ya utilizada.'
+
+    if (e.status === 401) {
+      reason = 'Sesión expirada. Por favor, inicia sesión nuevamente.'
+    } else if (e.status === 403) {
+      reason = 'No tienes permiso para validar entradas en este evento.'
+    }
 
     showFeedback(
       'rejected',

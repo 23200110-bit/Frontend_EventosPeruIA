@@ -15,6 +15,7 @@ const email = ref('')
 const password = ref('')
 const confirmPassword = ref('')
 const showPassword = ref(false)
+const showConfirmPassword = ref(false)
 const busy = ref(false)
 const error = ref('')
 const message = ref('')
@@ -60,6 +61,13 @@ onMounted(() => {
   renderGoogleButton(googleButton.value, loginWithGoogle).catch((failure) => {
     error.value = failure.message
   })
+
+  // Si se acaba de registrar, precarga el correo y muestra el mensaje
+  const state = window.history.state
+  if (state?.registered) {
+    email.value = state.email || ''
+    message.value = 'Tu cuenta está lista. Inicia sesión para comenzar.'
+  }
 })
 
 async function submit() {
@@ -79,6 +87,11 @@ async function submit() {
       password.value = ''
       confirmPassword.value = ''
       message.value = 'Tu cuenta está lista. Inicia sesión para comenzar.'
+      await router.push({
+        path: '/login',
+        query: nextQuery.value,
+        state: { email: credentials.email, registered: true }
+      })
     } else {
       signIn(await authService.login(credentials))
       await goAfterLogin()
@@ -176,13 +189,24 @@ async function submit() {
           v-if="register"
           v-model="confirmPassword"
           outlined
-          type="password"
+          :type="showConfirmPassword ? 'text' : 'password'"
           label="Confirmar contraseña"
           autocomplete="new-password"
           maxlength="128"
           :rules="[required, (value) => value === password || 'Las contraseñas deben coincidir.']"
           lazy-rules
-        />
+        >
+          <template #append>
+            <q-btn
+              flat
+              round
+              dense
+              :icon="showConfirmPassword ? 'visibility_off' : 'visibility'"
+              :aria-label="showConfirmPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'"
+              @click="showConfirmPassword = !showConfirmPassword"
+            />
+          </template>
+        </q-input>
         <q-btn
           type="submit"
           unelevated

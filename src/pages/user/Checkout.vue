@@ -125,16 +125,22 @@ function buyMore() {
 
 watch(quantity, newRequestId)
 
+function onVisibilityChange() {
+  if (document.visibilityState === 'visible' && !buying.value) refresh()
+}
+
 onMounted(async () => {
   newRequestId()
   await load()
   timer = setInterval(() => {
     if (document.visibilityState === 'visible' && !buying.value) refresh()
   }, 15000)
+  document.addEventListener('visibilitychange', onVisibilityChange)
 })
 
 onBeforeUnmount(() => {
   clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 

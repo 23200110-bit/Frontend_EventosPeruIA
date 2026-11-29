@@ -22,6 +22,8 @@ const filter = reactive({
   to: ''
 })
 
+const dateError = ref('')
+
 function queryToFilter() {
   const q = route.query
   filter.query = q.query || ''
@@ -53,6 +55,14 @@ function filterToQuery() {
 
 async function search(reset = true) {
   if (reset) page.value = 1
+
+  dateError.value = ''
+
+  if (filter.from && filter.to && filter.from > filter.to) {
+    dateError.value = 'La fecha "Desde" no puede ser posterior a "Hasta".'
+    return
+  }
+
   busy.value = true
   error.value = ''
   try {
@@ -156,7 +166,17 @@ onMounted(async () => {
           :loading="busy"
         />
         <q-input v-model="filter.from" outlined type="date" label="Desde" stack-label />
-        <q-input v-model="filter.to" outlined type="date" label="Hasta" stack-label />
+        <q-input
+          v-model="filter.to"
+          outlined
+          type="date"
+          label="Hasta"
+          stack-label
+          :min="filter.from"
+        />
+        <q-banner v-if="dateError" class="error" role="alert">
+          {{ dateError }}
+        </q-banner>
         <q-btn flat no-caps label="Limpiar filtros" @click="clear" />
       </q-form>
 

@@ -60,6 +60,13 @@ onMounted(() => {
   renderGoogleButton(googleButton.value, loginWithGoogle).catch((failure) => {
     error.value = failure.message
   })
+
+  // Si se acaba de registrar, precarga el correo y muestra el mensaje
+  const state = window.history.state
+  if (state?.registered) {
+    email.value = state.email || ''
+    message.value = 'Tu cuenta está lista. Inicia sesión para comenzar.'
+  }
 })
 
 async function submit() {
@@ -79,6 +86,11 @@ async function submit() {
       password.value = ''
       confirmPassword.value = ''
       message.value = 'Tu cuenta está lista. Inicia sesión para comenzar.'
+      await router.push({
+        path: '/login',
+        query: nextQuery.value,
+        state: { email: credentials.email, registered: true }
+      })
     } else {
       signIn(await authService.login(credentials))
       await goAfterLogin()

@@ -71,7 +71,25 @@ async function search(reset = true) {
       pageSize: 12,
       filter
     })
-    next.value = events.value.length === 12
+
+    // Si llegaron exactamente 12 eventos, probar si hay página siguiente
+    if (events.value.length === 12) {
+      try {
+        const probeResponse = await eventService.searchEvents({
+          page: page.value * 12 + 1,
+          pageSize: 1,
+          filter
+        })
+        next.value = probeResponse.length >= 1
+      } catch {
+        // Si falla la sonda, asumir no hay más
+        next.value = false
+      }
+    } else {
+      // Menos de 12 significa que es la última página
+      next.value = false
+    }
+
     await router.replace({ query: filterToQuery() })
   } catch (e) {
     error.value = e.message

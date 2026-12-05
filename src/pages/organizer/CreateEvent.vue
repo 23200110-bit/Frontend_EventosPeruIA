@@ -57,7 +57,7 @@ const form = reactive({
   fechaInicio: '',
   horaInicio: '19:00',
   fechaFin: '',
-  horaFin: '',
+  horaFin: '22:00',
   ciudad: 'Lima',
   nombreLugar: '',
   direccion: '',
@@ -134,8 +134,8 @@ function applyDraft({ draft, file }) {
   )
   set('fecha de inicio', draft.fechaInicio, (v) => (form.fechaInicio = v), () => (form.fechaInicio = ''))
   set('hora de inicio', draft.horaInicio, (v) => (form.horaInicio = v), () => (form.horaInicio = ''))
-  form.fechaFin = draft.fechaFin || ''
-  form.horaFin = draft.horaFin || ''
+  set('fecha de fin', draft.fechaFin, (v) => (form.fechaFin = v), () => (form.fechaFin = draft.fechaInicio || ''))
+  set('hora de fin', draft.horaFin, (v) => (form.horaFin = v), () => (form.horaFin = ''))
   set('ciudad', draft.ciudad, (v) => (form.ciudad = v), () => (form.ciudad = ''))
   set('recinto', draft.nombreLugar, (v) => (form.nombreLugar = v), () => (form.nombreLugar = ''))
   set('dirección', draft.direccion, (v) => (form.direccion = v), () => (form.direccion = ''))
@@ -176,6 +176,26 @@ const capacityRule = (val) => {
   if (base !== true) return base
   if (isEditMode.value && Number(val) < soldTickets.value) {
     return `El aforo no puede ser menor a las entradas ya vendidas (${soldTickets.value}).`
+  }
+  return true
+}
+
+const endDateRule = (val) => {
+  const base = required(val)
+  if (base !== true) return base
+  if (form.fechaInicio && val < form.fechaInicio) {
+    return 'La fecha de fin no puede ser anterior a la de inicio.'
+  }
+  return true
+}
+
+const endTimeRule = (val) => {
+  const base = required(val)
+  if (base !== true) return base
+  if (form.fechaInicio && form.fechaFin && form.fechaInicio === form.fechaFin && form.horaInicio) {
+    if (val <= form.horaInicio) {
+      return 'La hora de fin debe ser posterior a la hora de inicio.'
+    }
   }
   return true
 }
@@ -249,6 +269,9 @@ async function init() {
         const end = splitIsoDateTime(detail.fechaFin)
         form.fechaFin = end.date
         form.horaFin = end.time
+      } else {
+        form.fechaFin = ''
+        form.horaFin = ''
       }
     }
   } catch (e) {
@@ -280,6 +303,18 @@ async function submitEvent(shouldPublish) {
     errorMsg.value = 'Indica la fecha y hora de inicio del evento.'
     return
   }
+  if (!form.fechaFin || !form.horaFin) {
+    errorMsg.value = 'Indica la fecha y hora de fin del evento.'
+    return
+  }
+
+  const startIso = toIsoPeru(form.fechaInicio, form.horaInicio, originalEvent.value?.fechaInicio)
+  const endIso = toIsoPeru(form.fechaFin, form.horaFin, originalEvent.value?.fechaFin)
+  if (new Date(endIso) <= new Date(startIso)) {
+    errorMsg.value = 'La fecha y hora de fin deben ser posteriores al inicio del evento.'
+    return
+  }
+
   if (form.aforo === '' || form.aforo === null || form.precio === '' || form.precio === null) {
     errorMsg.value = 'Indica el aforo y el precio de entrada (0 si es gratis).'
     return
@@ -293,8 +328,8 @@ async function submitEvent(shouldPublish) {
     categoriaId: Number(form.categoriaId),
     nombre: form.nombre.trim(),
     descripcion: form.descripcion.trim(),
-    fechaInicio: toIsoPeru(form.fechaInicio, form.horaInicio, originalEvent.value?.fechaInicio),
-    fechaFin: toIsoPeru(form.fechaFin, form.horaFin || '23:59', originalEvent.value?.fechaFin),
+    fechaInicio: startIso,
+    fechaFin: endIso,
     direccion: form.direccion.trim(),
     ciudad: form.ciudad.trim(),
     latitud: originalEvent.value?.latitud ?? null,
@@ -449,7 +484,7 @@ onMounted(init)
           :rules="[required]"
         />
 
-        <!-- Fecha y Hora Inicio / Fin -->
+        <!-- Fecha y Hora Inicio / Fin (Obligatorias) -->
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px;">
           <q-input
             v-model="form.fechaInicio"
@@ -474,16 +509,18 @@ onMounted(init)
             outlined
             type="date"
             :disable="isEventLocked"
-            label="Fecha de fin (opcional)"
+            label="Fecha de fin *"
             stack-label
+            :rules="[endDateRule]"
           />
           <q-input
             v-model="form.horaFin"
             outlined
             type="time"
             :disable="isEventLocked"
-            label="Hora de fin (opcional)"
+            label="Hora de fin *"
             stack-label
+            :rules="[endTimeRule]"
           />
         </div>
 

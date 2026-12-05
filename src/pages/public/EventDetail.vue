@@ -14,12 +14,14 @@ const router = useRouter()
 const event = ref(null)
 const summary = ref(null)
 const relatedEvents = ref([])
+const myEventIds = ref(cachedDetailIds || new Set())
 const busy = ref(true)
 const submittingReview = ref(false)
 const error = ref('')
 const reviewError = ref('')
 const hasSubmittedReview = ref(false)
 const reviewSectionRef = ref(null)
+const buyerPreviewMode = ref(false)
 
 let timer = null
 
@@ -47,8 +49,34 @@ const isCancelled = computed(() => event.value?.status === 'Cancelado')
 
 const isClosedForSale = computed(() => isFinished.value || isCancelled.value)
 
-// Detecta si el usuario actual ya tiene una reseña activa en este evento
 const currentUserId = computed(() => Number(session.user?.userId || session.user?.id || 0))
+
+// Detecta si el evento actual pertenece al organizador autenticado
+const isOrganizerOwner = computed(() => {
+  if (!session.user || !event.value) return false
+  const currentId = Number(event.value.id ?? event.value.eventoId)
+  if (myEventIds.value.has(currentId)) return true
+
+  const orgId = Number(event.value.organizerId ?? event.value.organizadorId ?? 0)
+  if (currentUserId.value > 0 && orgId > 0) return currentUserId.value === orgId
+
+  const userName = String(
+    session.user.nombreCompleto ??
+      session.user.fullName ??
+      session.user.name ??
+      session.user.nombre ??
+      ''
+  )
+    .trim()
+    .toLowerCase()
+  const orgName = String(event.value.organizer ?? event.value.organizadorNombre ?? '')
+    .trim()
+    .toLowerCase()
+  return Boolean(userName && orgName && userName === orgName)
+})
+
+// Muestra el panel de gestión por defecto; al activar "Vista de comprador" cambia al modo cliente simulado
+const showOrganizerPanel = computed(() => isOrganizerOwner.value && !buyerPreviewMode.value)
 
 const userAlreadyReviewed = computed(() => {
   if (hasSubmittedReview.value) return true
@@ -121,15 +149,24 @@ async function load() {
   error.value = ''
   reviewError.value = ''
   hasSubmittedReview.value = false
+  buyerPreviewMode.value = false
   review.ticketId = ''
   review.comment = ''
   review.rating = 5
 
   try {
     const id = route.params.id
-    event.value = await eventService.getEventById(id)
-    summary.value = await eventService.getEventReviews(id)
-    await Promise.all([detectUserUsedTicket(id), loadRelatedEvents(id)])
+    const [evData, revData, , , ownerIds] = await Promise.all([
+      eventService.getEventById(id),
+      eventService.getEventReviews(id).catch(() => null),
+      detectUserUsedTicket(id),
+      loadRelatedEvents(id),
+      loadMyEventIdsCached()
+    ])
+
+    event.value = evData
+    summary.value = revData
+    myEventIds.value = ownerIds
   } catch (e) {
     error.value = e.message
   } finally {
@@ -158,10 +195,15 @@ async function sendReview() {
   }
 }
 
+// Si es el organizador en Vista de comprador, entra al checkout en modo simulación (?preview=1)
 function handleBuyAction() {
-  if (isSoldOut.value || isClosedForSale.value) return
+  if (isSoldOut.value || isClosedForSale.value || showOrganizerPanel.value) return
   if (!session.user) {
     router.push({ path: '/login', query: { next: `/evento/${event.value.id}/comprar` } })
+    return
+  }
+  if (isOrganizerOwner.value) {
+    router.push({ path: `/evento/${event.value.id}/comprar`, query: { preview: '1' } })
     return
   }
   router.push(`/evento/${event.value.id}/comprar`)
@@ -186,8 +228,42 @@ onBeforeUnmount(() => {
 })
 </script>
 
+<script>
+// Caché en memoria de los eventos propios del organizador para evitar esperas repetidas
+let cachedDetailUserKey = ''
+let cachedDetailIds = null
+let detailInFlightPromise = null
+
+async function loadMyEventIdsCached() {
+  const userKey = String(session.user?.userId ?? session.user?.id ?? session.user?.email ?? '')
+  if (!userKey) return new Set()
+  if (cachedDetailUserKey === userKey && cachedDetailIds) return cachedDetailIds
+
+  if (!detailInFlightPromise) {
+    detailInFlightPromise = eventService
+      .getMyEvents()
+      .then((mine) => {
+        const list = Array.isArray(mine) ? mine : mine?.items || []
+        cachedDetailIds = new Set(
+          list.map((e) => Number(e.eventoId ?? e.eventId ?? e.id)).filter(Boolean)
+        )
+        cachedDetailUserKey = userKey
+        return cachedDetailIds
+      })
+      .catch(() => new Set())
+      .finally(() => {
+        detailInFlightPromise = null
+      })
+  }
+  return detailInFlightPromise
+}
+</script>
+
 <template>
-  <q-page class="detail-page" :class="{ 'has-buybar': event && !isClosedForSale }">
+  <q-page
+    class="detail-page"
+    :class="{ 'has-buybar': event && !isClosedForSale && !showOrganizerPanel }"
+  >
     <div v-if="!event" class="container">
       <router-link to="/explorar" class="back-link">← Volver a explorar</router-link>
       <LoadError v-if="error && !busy" :message="error" :busy="busy" @retry="load" />
@@ -195,7 +271,7 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-if="event">
-      <!-- CABECERA INMERSIVA: imagen a todo el ancho con degradado para leer el texto -->
+      <!-- CABECERA INMERSIVA -->
       <header class="detail-hero" :class="{ 'is-closed': isClosedForSale }">
         <div
           class="detail-hero__bg"
@@ -207,10 +283,15 @@ onBeforeUnmount(() => {
           <router-link to="/explorar" class="detail-back">
             <q-icon name="arrow_back" size="18px" aria-hidden="true" /> Explorar
           </router-link>
-          <div class="detail-hero__eyebrow">{{ [event.category, event.city].filter(Boolean).join(' · ') }}</div>
+          <div class="detail-hero__eyebrow">
+            {{ [event.category, event.city].filter(Boolean).join(' · ') }}
+          </div>
           <h1 class="detail-hero__title">{{ event.name }}</h1>
           <p class="detail-hero__meta">
-            <span><q-icon name="event" size="18px" aria-hidden="true" /> {{ shortDate(event.startDate) }}</span>
+            <span>
+              <q-icon name="event" size="18px" aria-hidden="true" />
+              {{ shortDate(event.startDate) }}<template v-if="event.endDate"> — {{ shortDate(event.endDate) }}</template>
+            </span>
             <span v-if="event.venue || event.address">
               <q-icon name="place" size="18px" aria-hidden="true" /> {{ event.venue || event.address }}
             </span>
@@ -218,6 +299,13 @@ onBeforeUnmount(() => {
 
           <!-- Badges de estado y valoración -->
           <div class="detail-badges">
+            <q-badge
+              v-if="isOrganizerOwner"
+              color="deep-purple-6"
+              style="padding: 5px 10px; font-weight: 700;"
+            >
+              ★ Tu evento
+            </q-badge>
             <q-badge
               :color="isCancelled ? 'negative' : isFinished ? 'grey-8' : 'primary'"
               style="padding: 5px 10px; font-weight: 700;"
@@ -244,315 +332,416 @@ onBeforeUnmount(() => {
       </header>
 
       <div class="container detail-body">
-      <q-banner v-if="error" class="error" role="alert">{{ error }}</q-banner>
-      <div class="detail-top detail-grid">
-        <!-- COLUMNA PRINCIPAL IZQUIERDA -->
-        <div class="detail-main">
-          <p class="detail-description">{{ event.description }}</p>
-
-          <!-- Ficha técnica del evento -->
-          <div class="surface info-card">
-            <h2 class="section-card-title">Detalle sobre este evento</h2>
-            <div class="info-list">
-              <div class="info-row">
-                <q-icon name="event" size="20px" color="primary" />
-                <div>
-                  <small class="muted">Fecha y hora</small>
-                  <div><strong>{{ date(event.startDate) }}</strong></div>
-                </div>
-              </div>
-              <div class="info-row">
-                <q-icon name="place" size="20px" color="primary" />
-                <div>
-                  <small class="muted">Ubicación</small>
-                  <div>
-                    <strong>{{ event.venue }}</strong> · {{ event.address }}, {{ event.city }}
-                  </div>
-                </div>
-              </div>
-              <div class="info-row">
-                <q-icon name="person_pin" size="20px" color="primary" />
-                <div>
-                  <small class="muted">Organizador</small>
-                  <div><strong>{{ event.organizer }}</strong></div>
-                </div>
-              </div>
-              <div class="info-row">
-                <q-icon name="groups" size="20px" color="primary" />
-                <div>
-                  <small class="muted">Aforo del recinto</small>
-                  <div><strong>{{ event.capacity }} personas</strong></div>
-                </div>
-              </div>
+        <!-- BARRA DE MODO ORGANIZADOR / VISTA DE COMPRADOR -->
+        <div v-if="isOrganizerOwner && !isClosedForSale" class="organizer-bar">
+          <div class="organizer-bar__info">
+            <q-icon
+              :name="buyerPreviewMode ? 'visibility' : 'admin_panel_settings'"
+              size="22px"
+              color="primary"
+            />
+            <div>
+              <strong>
+                {{
+                  buyerPreviewMode
+                    ? 'Vista previa de comprador activa (Simulación)'
+                    : 'Estás viendo tu propio evento'
+                }}
+              </strong>
+              <p class="muted" style="margin: 2px 0 0; font-size: 13px;">
+                {{
+                  buyerPreviewMode
+                    ? 'Puedes probar todo el flujo de selección y confirmación sin generar compras reales.'
+                    : 'La compra directa está deshabilitada porque eres el organizador.'
+                }}
+              </p>
             </div>
           </div>
 
-          <!-- SECCIÓN DE RESEÑAS INTEGRADA EN LA COLUMNA PRINCIPAL (HU-13) -->
-          <section
-            v-if="showReviewsSection"
-            id="resenas"
-            ref="reviewSectionRef"
-            class="surface reviews-section"
-          >
-            <div class="reviews-header">
-              <div>
-                <div class="eyebrow">OPINIONES VERIFICADAS</div>
-                <h2 class="section-card-title" style="margin-bottom: 4px;">
-                  Lo que cuenta la comunidad
-                </h2>
-              </div>
-
-              <div v-if="summary?.totalReviews" class="rating-summary-pill">
-                <span class="rating-big">{{ Number(summary.averageRating).toFixed(1) }}</span>
-                <div>
-                  <div class="stars-row" aria-label="Calificación promedio">
-                    <span
-                      v-for="n in 5"
-                      :key="n"
-                      :class="n <= Math.round(summary.averageRating) ? 'star-on' : 'star-off'"
-                    >
-                      ★
-                    </span>
-                  </div>
-                  <small class="muted">
-                    {{ summary.totalReviews }}
-                    {{ summary.totalReviews === 1 ? 'reseña' : 'reseñas' }}
-                  </small>
-                </div>
-              </div>
-            </div>
-
-            <!-- Lista de reseñas -->
-            <div v-if="summary?.reviews?.length" class="reviews-list">
-              <article
-                v-for="item in summary.reviews"
-                :key="item.reviewId"
-                class="review-card"
-                :class="{ 'review-card--own': Number(item.userId) === currentUserId }"
-              >
-                <div class="review-card__top">
-                  <div class="review-author">
-                    <div class="review-avatar">
-                      <q-icon name="person" size="18px" />
-                    </div>
-                    <div>
-                      <div class="review-author__name">
-                        {{
-                          Number(item.userId) === currentUserId
-                            ? 'Tu reseña verificada'
-                            : 'Asistente verificado'
-                        }}
-                      </div>
-                      <small class="muted">{{ date(item.createdAt) }}</small>
-                    </div>
-                  </div>
-
-                  <div class="review-stars">
-                    <span
-                      v-for="n in 5"
-                      :key="n"
-                      :class="n <= item.rating ? 'star-on' : 'star-off'"
-                    >
-                      ★
-                    </span>
-                  </div>
-                </div>
-
-                <p class="review-card__body">
-                  {{ item.comment || 'Calificación sin comentario adicional.' }}
-                </p>
-              </article>
-            </div>
-
-            <p v-else class="muted" style="margin: 14px 0 4px;">
-              Aún no hay reseñas publicadas para este evento.
-            </p>
-
-            <!-- Ya reseñó: oculta el formulario y confirma -->
-            <div v-if="session.user && isFinished && userAlreadyReviewed" class="reviewed-banner">
-              <q-icon name="check_circle" color="positive" size="24px" />
-              <div>
-                <strong>Ya compartiste tu experiencia sobre este evento</strong>
-                <p class="muted" style="margin: 2px 0 0; font-size: 13.5px;">
-                  Solo se permite una reseña activa por asistente. ¡Gracias por aportar a la comunidad!
-                </p>
-              </div>
-            </div>
-
-            <!-- Puede reseñar: formulario limpio sin campo UUID -->
-            <q-form
-              v-else-if="canWriteReview"
-              class="review-composer"
-              @submit.prevent="sendReview"
-            >
-              <div class="review-composer__head">
-                <h3 style="font-size: 17px; font-weight: 700; margin: 0;">Comparte tu experiencia</h3>
-                <q-badge color="positive" outline label="Asistencia verificada" />
-              </div>
-              <p class="muted" style="margin: 4px 0 12px; font-size: 13.5px;">
-                Tu opinión ayuda a otros usuarios a decidir a qué eventos asistir.
-              </p>
-
-              <div style="margin-bottom: 12px;">
-                <small class="muted" style="display: block; margin-bottom: 4px;">
-                  ¿Qué te pareció el evento?
-                </small>
-                <q-rating
-                  v-model="review.rating"
-                  :max="5"
-                  size="32px"
-                  color="amber-7"
-                  icon="star_border"
-                  icon-selected="star"
-                />
-              </div>
-
-              <q-input
-                v-model="review.comment"
-                outlined
-                type="textarea"
-                rows="3"
-                label="Cuéntanos qué fue lo que más te gustó (opcional)"
-                maxlength="1000"
-                counter
-              />
-
-              <q-banner v-if="reviewError" class="error" role="alert" style="margin-top: 10px;">
-                {{ reviewError }}
-              </q-banner>
-
-              <div style="display: flex; justify-content: flex-end; margin-top: 12px;">
-                <q-btn
-                  type="submit"
-                  unelevated
-                  no-caps
-                  color="primary"
-                  icon="send"
-                  label="Publicar reseña"
-                  :loading="submittingReview"
-                  style="border-radius: 999px; padding: 8px 22px; font-weight: 700;"
-                />
-              </div>
-            </q-form>
-
-            <!-- Logueado pero sin entrada utilizada -->
-            <div
-              v-else-if="session.user && isFinished && !review.ticketId"
-              class="muted"
-              style="margin-top: 16px; font-size: 13.5px;"
-            >
-              Solo los asistentes que validaron su entrada en puerta pueden dejar una reseña.
-            </div>
-          </section>
-        </div>
-
-        <!-- COLUMNA DERECHA (ASIDE INTELIGENTE SEGÚN ESTADO DEL EVENTO) -->
-        <aside class="surface booking booking-sticky">
-          <!-- CASO A: Evento Finalizado o Cancelado -> Tarjeta de resumen histórico (sin precio ni compra) -->
-          <template v-if="isClosedForSale">
-            <div class="archive-badge" :class="isCancelled ? 'archive-cancelled' : 'archive-finished'">
-              <q-icon :name="isCancelled ? 'event_busy' : 'event_available'" size="20px" />
-              <span>{{ isCancelled ? 'EVENTO CANCELADO' : 'EDICIÓN FINALIZADA' }}</span>
-            </div>
-
-            <h3 style="font-size: 20px; font-weight: 800; margin: 14px 0 6px; line-height: 1.25;">
-              {{
-                isCancelled
-                  ? 'Este evento fue cancelado por el organizador'
-                  : 'Este evento ya concluyó'
-              }}
-            </h3>
-
-            <p class="muted" style="font-size: 14px; line-height: 1.5; margin-bottom: 16px;">
-              {{
-                isCancelled
-                  ? 'La venta de entradas se encuentra cerrada. Revisa tus entradas si adquiriste un ticket para este evento.'
-                  : 'La venta de entradas está cerrada. Revisa las experiencias de los asistentes o descubre próximas fechas.'
-              }}
-            </p>
-
-            <div v-if="isFinished && summary?.totalReviews" class="archive-stat-box">
-              <div>
-                <small class="muted">Valoración del público</small>
-                <div style="font-size: 18px; font-weight: 800;">
-                  ★ {{ Number(summary.averageRating).toFixed(1) }} / 5.0
-                </div>
-              </div>
-              <q-badge color="amber-8" text-color="black">
-                {{ summary.totalReviews }} {{ summary.totalReviews === 1 ? 'opinión' : 'opiniones' }}
-              </q-badge>
-            </div>
-
-            <q-btn
-              v-if="canWriteReview"
-              unelevated
-              no-caps
-              color="primary"
-              icon="rate_review"
-              label="Calificar mi asistencia"
-              class="full-width booking-cta"
-              @click="scrollToReviewForm"
-            />
-
-            <q-btn
-              unelevated
-              no-caps
-              :outline="canWriteReview"
-              color="primary"
-              icon="explore"
-              label="Explorar próximos eventos"
-              class="full-width booking-cta"
-              to="/explorar"
-            />
-          </template>
-
-          <!-- CASO B: Evento Activo / Próximo -> Panel de venta de entradas -->
-          <template v-else>
-            <small>ENTRADA</small>
-            <h2>{{ event.price === 0 ? 'Gratis' : money(event.price, event.currency) }}</h2>
-            <p>
-              <strong v-if="isSoldOut" class="text-grey-8">Evento agotado</strong>
-              <span v-else>
-                <strong>{{ event.availableSpots }}</strong> de {{ event.capacity }} cupos disponibles
-              </span>
-            </p>
-            <q-linear-progress
-              :value="event.capacity > 0 ? Math.max(0, Math.min(1, event.availableSpots / event.capacity)) : 0"
-              :color="isSoldOut ? 'grey' : 'primary'"
-            />
-            <p class="muted" style="margin-top: 8px;">Cupos sujetos a disponibilidad.</p>
-
-            <q-btn
-              unelevated
-              no-caps
-              color="primary"
-              icon="confirmation_number"
-              class="full-width booking-cta btn-buy"
-              :label="isSoldOut ? 'Agotado' : 'Comprar entrada'"
-              :disable="isSoldOut"
-              @click="handleBuyAction"
-            />
-          </template>
-        </aside>
-      </div>
-
-      <!-- Próximos eventos que podrían interesarte -->
-      <section v-if="relatedEvents.length" style="margin-top: 40px;">
-        <div class="eyebrow">SIGUE EXPLORANDO</div>
-        <h2 class="section-card-title">Próximos eventos que podrían interesarte</h2>
-        <div class="event-grid">
-          <EventCard
-            v-for="(ev, idx) in relatedEvents"
-            :key="ev.id"
-            :event="ev"
-            :index="idx"
+          <q-toggle
+            v-model="buyerPreviewMode"
+            color="primary"
+            checked-icon="visibility"
+            unchecked-icon="visibility_off"
+            label="Vista de comprador"
           />
         </div>
-      </section>
+
+        <q-banner v-if="error" class="error" role="alert">{{ error }}</q-banner>
+        <div class="detail-top detail-grid">
+          <!-- COLUMNA PRINCIPAL IZQUIERDA -->
+          <div class="detail-main">
+            <p class="detail-description">{{ event.description }}</p>
+
+            <!-- Ficha técnica del evento -->
+            <div class="surface info-card">
+              <h2 class="section-card-title">Detalle sobre este evento</h2>
+              <div class="info-list">
+                <div class="info-row">
+                  <q-icon name="event" size="20px" color="primary" />
+                  <div>
+                    <small class="muted">Fecha y hora</small>
+                    <div>
+                      <strong>
+                        {{ date(event.startDate) }}<template v-if="event.endDate"> — {{ date(event.endDate) }}</template>
+                      </strong>
+                    </div>
+                  </div>
+                </div>
+                <div class="info-row">
+                  <q-icon name="place" size="20px" color="primary" />
+                  <div>
+                    <small class="muted">Ubicación</small>
+                    <div>
+                      <strong>{{ event.venue }}</strong> · {{ event.address }}, {{ event.city }}
+                    </div>
+                  </div>
+                </div>
+                <div class="info-row">
+                  <q-icon name="person_pin" size="20px" color="primary" />
+                  <div>
+                    <small class="muted">Organizador</small>
+                    <div><strong>{{ event.organizer }}</strong></div>
+                  </div>
+                </div>
+                <div class="info-row">
+                  <q-icon name="groups" size="20px" color="primary" />
+                  <div>
+                    <small class="muted">Aforo del recinto</small>
+                    <div><strong>{{ event.capacity }} personas</strong></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- SECCIÓN DE RESEÑAS INTEGRADA EN LA COLUMNA PRINCIPAL (HU-13) -->
+            <section
+              v-if="showReviewsSection"
+              id="resenas"
+              ref="reviewSectionRef"
+              class="surface reviews-section"
+            >
+              <div class="reviews-header">
+                <div>
+                  <div class="eyebrow">OPINIONES VERIFICADAS</div>
+                  <h2 class="section-card-title" style="margin-bottom: 4px;">
+                    Lo que cuenta la comunidad
+                  </h2>
+                </div>
+
+                <div v-if="summary?.totalReviews" class="rating-summary-pill">
+                  <span class="rating-big">{{ Number(summary.averageRating).toFixed(1) }}</span>
+                  <div>
+                    <div class="stars-row" aria-label="Calificación promedio">
+                      <span
+                        v-for="n in 5"
+                        :key="n"
+                        :class="n <= Math.round(summary.averageRating) ? 'star-on' : 'star-off'"
+                      >
+                        ★
+                      </span>
+                    </div>
+                    <small class="muted">
+                      {{ summary.totalReviews }}
+                      {{ summary.totalReviews === 1 ? 'reseña' : 'reseñas' }}
+                    </small>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Lista de reseñas -->
+              <div v-if="summary?.reviews?.length" class="reviews-list">
+                <article
+                  v-for="item in summary.reviews"
+                  :key="item.reviewId"
+                  class="review-card"
+                  :class="{ 'review-card--own': Number(item.userId) === currentUserId }"
+                >
+                  <div class="review-card__top">
+                    <div class="review-author">
+                      <div class="review-avatar">
+                        <q-icon name="person" size="18px" />
+                      </div>
+                      <div>
+                        <div class="review-author__name">
+                          {{
+                            Number(item.userId) === currentUserId
+                              ? 'Tu reseña verificada'
+                              : 'Asistente verificado'
+                          }}
+                        </div>
+                        <small class="muted">{{ date(item.createdAt) }}</small>
+                      </div>
+                    </div>
+
+                    <div class="review-stars">
+                      <span
+                        v-for="n in 5"
+                        :key="n"
+                        :class="n <= item.rating ? 'star-on' : 'star-off'"
+                      >
+                        ★
+                      </span>
+                    </div>
+                  </div>
+
+                  <p class="review-card__body">
+                    {{ item.comment || 'Calificación sin comentario adicional.' }}
+                  </p>
+                </article>
+              </div>
+
+              <p v-else class="muted" style="margin: 14px 0 4px;">
+                Aún no hay reseñas publicadas para este evento.
+              </p>
+
+              <!-- Ya reseñó: oculta el formulario y confirma -->
+              <div v-if="session.user && isFinished && userAlreadyReviewed" class="reviewed-banner">
+                <q-icon name="check_circle" color="positive" size="24px" />
+                <div>
+                  <strong>Ya compartiste tu experiencia sobre este evento</strong>
+                  <p class="muted" style="margin: 2px 0 0; font-size: 13.5px;">
+                    Solo se permite una reseña activa por asistente. ¡Gracias por aportar a la comunidad!
+                  </p>
+                </div>
+              </div>
+
+              <!-- Puede reseñar -->
+              <q-form
+                v-else-if="canWriteReview"
+                class="review-composer"
+                @submit.prevent="sendReview"
+              >
+                <div class="review-composer__head">
+                  <h3 style="font-size: 17px; font-weight: 700; margin: 0;">Comparte tu experiencia</h3>
+                  <q-badge color="positive" outline label="Asistencia verificada" />
+                </div>
+                <p class="muted" style="margin: 4px 0 12px; font-size: 13.5px;">
+                  Tu opinión ayuda a otros usuarios a decidir a qué eventos asistir.
+                </p>
+
+                <div style="margin-bottom: 12px;">
+                  <small class="muted" style="display: block; margin-bottom: 4px;">
+                    ¿Qué te pareció el evento?
+                  </small>
+                  <q-rating
+                    v-model="review.rating"
+                    :max="5"
+                    size="32px"
+                    color="amber-7"
+                    icon="star_border"
+                    icon-selected="star"
+                  />
+                </div>
+
+                <q-input
+                  v-model="review.comment"
+                  outlined
+                  type="textarea"
+                  rows="3"
+                  label="Cuéntanos qué fue lo que más te gustó (opcional)"
+                  maxlength="1000"
+                  counter
+                />
+
+                <q-banner v-if="reviewError" class="error" role="alert" style="margin-top: 10px;">
+                  {{ reviewError }}
+                </q-banner>
+
+                <div style="display: flex; justify-content: flex-end; margin-top: 12px;">
+                  <q-btn
+                    type="submit"
+                    unelevated
+                    no-caps
+                    color="primary"
+                    icon="send"
+                    label="Publicar reseña"
+                    :loading="submittingReview"
+                    style="border-radius: 999px; padding: 8px 22px; font-weight: 700;"
+                  />
+                </div>
+              </q-form>
+
+              <!-- Logueado pero sin entrada utilizada -->
+              <div
+                v-else-if="session.user && isFinished && !review.ticketId"
+                class="muted"
+                style="margin-top: 16px; font-size: 13.5px;"
+              >
+                Solo los asistentes que validaron su entrada en puerta pueden dejar una reseña.
+              </div>
+            </section>
+          </div>
+
+          <!-- COLUMNA DERECHA (ASIDE INTELIGENTE SEGÚN ESTADO Y ROL) -->
+          <aside class="surface booking booking-sticky">
+            <!-- CASO A: Evento Finalizado o Cancelado -->
+            <template v-if="isClosedForSale">
+              <div class="archive-badge" :class="isCancelled ? 'archive-cancelled' : 'archive-finished'">
+                <q-icon :name="isCancelled ? 'event_busy' : 'event_available'" size="20px" />
+                <span>{{ isCancelled ? 'EVENTO CANCELADO' : 'EDICIÓN FINALIZADA' }}</span>
+              </div>
+
+              <h3 style="font-size: 20px; font-weight: 800; margin: 14px 0 6px; line-height: 1.25;">
+                {{
+                  isCancelled
+                    ? 'Este evento fue cancelado por el organizador'
+                    : 'Este evento ya concluyó'
+                }}
+              </h3>
+
+              <p class="muted" style="font-size: 14px; line-height: 1.5; margin-bottom: 16px;">
+                {{
+                  isCancelled
+                    ? 'La venta de entradas se encuentra cerrada. Revisa tus entradas si adquiriste un ticket para este evento.'
+                    : 'La venta de entradas está cerrada. Revisa las experiencias de los asistentes o descubre próximas fechas.'
+                }}
+              </p>
+
+              <div v-if="isFinished && summary?.totalReviews" class="archive-stat-box">
+                <div>
+                  <small class="muted">Valoración del público</small>
+                  <div style="font-size: 18px; font-weight: 800;">
+                    ★ {{ Number(summary.averageRating).toFixed(1) }} / 5.0
+                  </div>
+                </div>
+                <q-badge color="amber-8" text-color="black">
+                  {{ summary.totalReviews }} {{ summary.totalReviews === 1 ? 'opinión' : 'opiniones' }}
+                </q-badge>
+              </div>
+
+              <q-btn
+                v-if="canWriteReview"
+                unelevated
+                no-caps
+                color="primary"
+                icon="rate_review"
+                label="Calificar mi asistencia"
+                class="full-width booking-cta"
+                @click="scrollToReviewForm"
+              />
+
+              <q-btn
+                unelevated
+                no-caps
+                :outline="canWriteReview"
+                color="primary"
+                icon="explore"
+                label="Explorar próximos eventos"
+                class="full-width booking-cta"
+                to="/explorar"
+              />
+            </template>
+
+            <!-- CASO B: Es tu propio evento (Modo Organizador por defecto) -->
+            <template v-else-if="showOrganizerPanel">
+              <div class="own-event-pill">
+                <q-icon name="verified_user" size="16px" />
+                <span>PANEL DE TU EVENTO</span>
+              </div>
+
+              <h2 style="margin-top: 10px;">
+                {{ event.price === 0 ? 'Gratis' : money(event.price, event.currency) }}
+              </h2>
+              <p>
+                <strong>{{ event.availableSpots }}</strong> de {{ event.capacity }} cupos disponibles
+              </p>
+              <q-linear-progress
+                :value="event.capacity > 0 ? Math.max(0, Math.min(1, event.availableSpots / event.capacity)) : 0"
+                color="primary"
+              />
+              <p class="muted" style="margin-top: 10px; font-size: 13px;">
+                No puedes comprar entradas de tu propio evento. Usa los accesos rápidos o activa
+                <strong>Vista de comprador</strong> arriba.
+              </p>
+
+              <q-btn
+                unelevated
+                no-caps
+                color="primary"
+                icon="qr_code_scanner"
+                label="Abrir Check-in QR"
+                class="full-width booking-cta"
+                :to="{ path: `/organizador/checkin/${event.id}`, query: { name: event.name } }"
+              />
+
+              <q-btn
+                outline
+                no-caps
+                color="primary"
+                icon="group"
+                label="Gestionar asistentes"
+                class="full-width booking-cta"
+                :to="{ path: '/organizador/asistentes', query: { evento: event.id } }"
+              />
+
+              <q-btn
+                flat
+                no-caps
+                color="grey-6"
+                icon="edit"
+                label="Editar evento"
+                class="full-width booking-cta"
+                :to="`/organizador/editar-evento/${event.id}`"
+              />
+            </template>
+
+            <!-- CASO C: Evento Activo / Próximo (Cliente o Vista previa de comprador) -->
+            <template v-else>
+              <div v-if="isOrganizerOwner && buyerPreviewMode" class="preview-mode-chip">
+                <q-icon name="visibility" size="15px" />
+                <span>Vista previa de comprador</span>
+              </div>
+              <small>ENTRADA</small>
+              <h2>{{ event.price === 0 ? 'Gratis' : money(event.price, event.currency) }}</h2>
+              <p>
+                <strong v-if="isSoldOut" class="text-grey-8">Evento agotado</strong>
+                <span v-else>
+                  <strong>{{ event.availableSpots }}</strong> de {{ event.capacity }} cupos disponibles
+                </span>
+              </p>
+              <q-linear-progress
+                :value="event.capacity > 0 ? Math.max(0, Math.min(1, event.availableSpots / event.capacity)) : 0"
+                :color="isSoldOut ? 'grey' : 'primary'"
+              />
+              <p class="muted" style="margin-top: 8px;">Cupos sujetos a disponibilidad.</p>
+
+              <q-btn
+                unelevated
+                no-caps
+                color="primary"
+                icon="confirmation_number"
+                class="full-width booking-cta btn-buy"
+                :label="isSoldOut ? 'Agotado' : 'Comprar entrada'"
+                :disable="isSoldOut"
+                @click="handleBuyAction"
+              />
+            </template>
+          </aside>
+        </div>
+
+        <!-- Próximos eventos que podrían interesarte -->
+        <section v-if="relatedEvents.length" style="margin-top: 40px;">
+          <div class="eyebrow">SIGUE EXPLORANDO</div>
+          <h2 class="section-card-title">Próximos eventos que podrían interesarte</h2>
+          <div class="event-grid">
+            <EventCard
+              v-for="(ev, idx) in relatedEvents"
+              :key="ev.id"
+              :event="ev"
+              :index="idx"
+            />
+          </div>
+        </section>
       </div>
 
-      <!-- BARRA DE COMPRA FIJA EN MÓVIL: precio y botón siempre a mano -->
-      <div v-if="!isClosedForSale" class="buybar" role="region" aria-label="Comprar entrada">
+      <!-- BARRA DE COMPRA FIJA EN MÓVIL -->
+      <div
+        v-if="!isClosedForSale && !showOrganizerPanel"
+        class="buybar"
+        role="region"
+        aria-label="Comprar entrada"
+      >
         <div class="buybar__price">
           <small>Entrada</small>
           <strong>{{ event.price === 0 ? 'Gratis' : money(event.price, event.currency) }}</strong>
@@ -574,7 +763,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* Cabecera inmersiva */
 .detail-hero {
   position: relative;
   min-height: 380px;
@@ -674,11 +862,45 @@ onBeforeUnmount(() => {
 }
 
 .detail-body {
-  padding-top: 8px;
+  padding-top: 16px;
 }
 
 .detail-body .detail-top {
   margin-top: 20px;
+}
+
+/* Barra de modo organizador / vista previa */
+.organizer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 18px;
+  border-radius: 16px;
+  background: rgba(124, 92, 245, 0.12);
+  border: 1px solid rgba(124, 92, 245, 0.38);
+}
+
+.organizer-bar__info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.own-event-pill,
+.preview-mode-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(124, 92, 245, 0.16);
+  color: var(--brand);
+  margin-bottom: 8px;
 }
 
 .detail-description {
@@ -688,7 +910,6 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 
-/* Barra de compra fija sólo en móvil */
 .buybar {
   display: none;
 }
@@ -781,13 +1002,12 @@ onBeforeUnmount(() => {
 }
 
 .booking-cta {
-  margin-top: 12px;
+  margin-top: 10px;
   border-radius: 999px;
   padding: 10px 20px;
   font-weight: 700;
 }
 
-/* Tarjeta de archivo cuando el evento ya finalizó o fue cancelado */
 .archive-badge {
   display: inline-flex;
   align-items: center;
@@ -822,7 +1042,6 @@ onBeforeUnmount(() => {
   margin-bottom: 6px;
 }
 
-/* Estilos modernos para reseñas */
 .reviews-header {
   display: flex;
   justify-content: space-between;

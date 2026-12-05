@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { eventService } from '@/services/eventService'
 import { ticketService } from '@/services/ticketService'
+import { session } from '@/stores/authStore'
 import { date } from '@/utils/formatters'
 
 const route = useRoute()
@@ -11,6 +12,7 @@ const router = useRouter()
 const eventId = Number(route.params.eventoId)
 const event = ref(null)
 const ticketInfo = ref(null)
+const alreadyReviewed = ref(false)
 const busy = ref(true)
 const submitting = ref(false)
 const error = ref('')
@@ -32,23 +34,31 @@ const ratingLabels = {
 
 const ratingText = computed(() => ratingLabels[form.rating] || '')
 
+const currentUserId = computed(() => Number(session.user?.userId || session.user?.id || 0))
+
+// Exige el estado real 'Finalizado' en el servidor (alineado con fn_validar_resena)
 const isFinished = computed(() => {
   if (!event.value) return false
-  return (
-    event.value.status === 'Finalizado' ||
-    new Date(event.value.endDate || event.value.startDate) < new Date()
-  )
+  return String(event.value.status || '').toLowerCase() === 'finalizado'
 })
 
 async function load() {
   busy.value = true
   error.value = ''
+  alreadyReviewed.value = false
   try {
-    const [detail, myTickets] = await Promise.all([
+    const [detail, myTickets, reviewSummary] = await Promise.all([
       eventService.getEventById(eventId),
-      ticketService.getMyTickets()
+      ticketService.getMyTickets(),
+      eventService.getEventReviews(eventId).catch(() => null)
     ])
     event.value = detail
+
+    if (currentUserId.value && reviewSummary?.reviews?.length) {
+      alreadyReviewed.value = reviewSummary.reviews.some(
+        (r) => Number(r.userId) === currentUserId.value
+      )
+    }
 
     const found = (myTickets || []).find(
       (t) =>
@@ -60,7 +70,7 @@ async function load() {
     if (found) {
       ticketInfo.value = found
       form.ticketId = found.entradaId || found.ticketId
-    } else if (!form.ticketId) {
+    } else if (!form.ticketId && !alreadyReviewed.value) {
       error.value = 'No se encontró una entrada utilizada para este evento en tu cuenta.'
     }
   } catch (e) {
@@ -74,8 +84,8 @@ async function submitReview() {
   error.value = ''
   success.value = ''
 
-  if (!form.ticketId) {
-    error.value = 'No se encontró el identificador de tu entrada utilizada.'
+  if (!form.ticketId || alreadyReviewed.value || !isFinished.value) {
+    error.value = 'No es posible registrar la reseña en este momento.'
     return
   }
 
@@ -86,12 +96,23 @@ async function submitReview() {
       rating: form.rating,
       comment: form.comment.trim() || null
     })
+    alreadyReviewed.value = true
     success.value = '¡Gracias! Tu reseña ha sido publicada correctamente.'
     setTimeout(() => {
-      router.push(`/evento/${eventId}`)
-    }, 1200)
+      router.push({ path: `/evento/${eventId}`, hash: '#resenas' })
+    }, 1100)
   } catch (e) {
-    error.value = e.message || 'No se pudo registrar tu reseña.'
+    const rawMsg = e?.data?.message || e?.response?.data?.message || e.message || ''
+    if (rawMsg.includes('must be finished') || rawMsg.includes('EP041')) {
+      error.value = 'El evento aún figura como activo en el servidor (debe estar Finalizado para reseñar).'
+    } else if (rawMsg.includes('already has an active review')) {
+      alreadyReviewed.value = true
+      error.value = 'Ya tienes una reseña activa registrada para este evento.'
+    } else if (rawMsg.includes('used a valid ticket')) {
+      error.value = 'Solo el titular de una entrada utilizada puede reseñar este evento.'
+    } else {
+      error.value = rawMsg || 'No se pudo registrar tu reseña.'
+    }
   } finally {
     submitting.value = false
   }
@@ -118,7 +139,9 @@ onMounted(load)
     <template v-else-if="event">
       <!-- Resumen compacto del evento y entrada verificada -->
       <div class="surface" style="margin-bottom: 20px;">
-        <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;">
+        <div
+          style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap;"
+        >
           <div>
             <q-badge color="primary">{{ event.category }}</q-badge>
             <h2 style="font-size: 20px; font-weight: 700; margin: 8px 0 4px;">
@@ -135,12 +158,39 @@ onMounted(load)
         </div>
       </div>
 
-      <!-- Aviso si el evento aún no finaliza -->
-      <q-banner v-if="!isFinished" class="error" role="alert" style="margin-bottom: 16px;">
-        Este evento aún no ha finalizado ({{ date(event.startDate) }}). Podrás publicar tu reseña una vez que el evento haya concluido.
+      <!-- Caso 1: Ya publicó una reseña activa -->
+      <section v-if="alreadyReviewed" class="surface" style="text-align: center; padding: 32px 24px;">
+        <q-icon name="check_circle" color="positive" size="42px" />
+        <h2 style="font-size: 20px; font-weight: 800; margin: 12px 0 6px;">
+          Ya calificaste este evento
+        </h2>
+        <p class="muted" style="max-width: 440px; margin: 0 auto 20px;">
+          Solo se permite una reseña activa por asistente. Puedes revisar tu publicación junto a las opiniones de la comunidad.
+        </p>
+        <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
+          <q-btn
+            unelevated
+            no-caps
+            color="primary"
+            icon="visibility"
+            label="Ver mi reseña en el evento"
+            :to="{ path: `/evento/${eventId}`, hash: '#resenas' }"
+          />
+          <q-btn outline no-caps color="grey-8" label="Volver a mis entradas" to="/entradas" />
+        </div>
+      </section>
+
+      <!-- Caso 2: El evento aún no figura como Finalizado en el servidor -->
+      <q-banner v-else-if="!isFinished" class="error" role="alert" style="margin-bottom: 16px;">
+        Este evento aún figura como activo ({{ event.status }}) en el servidor. Podrás publicar tu reseña una vez que el evento haya finalizado.
       </q-banner>
 
-      <!-- Formulario dedicado de calificación -->
+      <!-- Caso 3: No tiene entrada utilizada -->
+      <q-banner v-else-if="!form.ticketId" class="error" role="alert" style="margin-bottom: 16px;">
+        {{ error || 'Solo los asistentes con entrada utilizada en este evento pueden publicar una reseña.' }}
+      </q-banner>
+
+      <!-- Caso 4: Formulario habilitado -->
       <section v-else class="surface">
         <q-form class="form-stack" @submit.prevent="submitReview">
           <div>

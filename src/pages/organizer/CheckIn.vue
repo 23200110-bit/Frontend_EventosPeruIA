@@ -94,7 +94,7 @@ function playScannerTone(type) {
   }
 }
 
-function showFeedback(state, payload, autoHideMs = 2800) {
+function showFeedback(state, payload, autoHideMs = 2600) {
   clearTimeout(feedbackTimer)
   feedbackState.value = state
   Object.assign(feedbackData, {
@@ -126,16 +126,31 @@ async function loadEventInfo() {
   loadingEvent.value = true
   accessError.value = ''
   try {
-    const detail = await eventService.getEventById(eventId)
+    const [detail, myEventsRes] = await Promise.all([
+      eventService.getEventById(eventId),
+      session.user ? eventService.getMyEvents().catch(() => []) : Promise.resolve([])
+    ])
     event.value = detail
 
-    const myName = `${session.user?.firstName || ''} ${session.user?.lastName || ''}`
+    const mineList = Array.isArray(myEventsRes) ? myEventsRes : myEventsRes?.items || []
+    const ownsByList = mineList.some(
+      (e) => Number(e.eventoId ?? e.eventId ?? e.id) === Number(eventId)
+    )
+
+    const myName = String(
+      session.user?.nombreCompleto ??
+        session.user?.fullName ??
+        session.user?.name ??
+        `${session.user?.firstName || ''} ${session.user?.lastName || ''}`
+    )
       .trim()
       .toLowerCase()
-    const myId = session.user?.userId || session.user?.id
+    const myId = Number(session.user?.userId || session.user?.id || 0)
+    const orgId = Number(detail?.organizerId ?? detail?.organizadorId ?? 0)
 
     isAuthorizedOrganizer.value = Boolean(
-      (myId && detail?.organizerId === myId) ||
+      ownsByList ||
+        (myId > 0 && orgId === myId) ||
         (myName && (detail?.organizer || '').trim().toLowerCase() === myName)
     )
 
@@ -283,7 +298,7 @@ async function processValidation(rawCode, method) {
         method,
         time: new Date().toISOString()
       },
-      3200
+      3000
     )
 
     recentLogs.value.unshift({

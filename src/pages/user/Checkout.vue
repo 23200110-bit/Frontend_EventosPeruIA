@@ -1,5 +1,5 @@
 <script setup>
-// US-010: compra de entradas y control de aforo
+// US-010: compra de entradas y control de aforo + Modo Vista Previa de Organizador
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { eventService } from '@/services/eventService'
@@ -11,6 +11,7 @@ const MAX_PER_ORDER = 10
 
 const route = useRoute()
 const event = ref(null)
+const myEventIds = ref(new Set())
 const quantity = ref(1)
 const busy = ref(true)
 const buying = ref(false)
@@ -24,6 +25,24 @@ const buyerName = computed(
   () => session.user?.nombre || session.user?.name || session.user?.email || 'Asistente registrado'
 )
 const buyerEmail = computed(() => session.user?.email || session.user?.correo || '')
+
+// Detecta si es el organizador dueño del evento (activa modo simulación sin tocar backend)
+const isOrganizerPreview = computed(() => {
+  if (route.query.preview === '1') return true
+  if (!session.user || !event.value) return false
+  const currentId = Number(event.value.id ?? event.value.eventoId)
+  if (myEventIds.value.has(currentId)) return true
+
+  const userName = String(
+    session.user.nombreCompleto ?? session.user.fullName ?? session.user.name ?? session.user.nombre ?? ''
+  )
+    .trim()
+    .toLowerCase()
+  const orgName = String(event.value.organizer ?? event.value.organizadorNombre ?? '')
+    .trim()
+    .toLowerCase()
+  return Boolean(userName && orgName && userName === orgName)
+})
 
 const cancelled = computed(() => event.value?.status === 'Cancelado')
 const onSale = computed(
@@ -59,7 +78,6 @@ function increment() {
   if (current < maxQuantity.value) quantity.value = current + 1
 }
 
-// Un identificador por intento de compra: si la red falla y se reintenta, el servidor no duplica la compra.
 function newRequestId() {
   requestId = crypto.randomUUID()
 }
@@ -76,7 +94,15 @@ async function refresh() {
 async function load() {
   busy.value = true
   try {
-    event.value = await eventService.getEventById(route.params.id)
+    const [evData, myEventsRes] = await Promise.all([
+      eventService.getEventById(route.params.id),
+      session.user ? eventService.getMyEvents().catch(() => []) : Promise.resolve([])
+    ])
+    event.value = evData
+    const mineList = Array.isArray(myEventsRes) ? myEventsRes : myEventsRes?.items || []
+    myEventIds.value = new Set(
+      mineList.map((e) => Number(e.eventoId ?? e.eventId ?? e.id)).filter(Boolean)
+    )
   } catch (failure) {
     error.value = failure.message
   } finally {
@@ -90,6 +116,27 @@ async function confirm() {
   error.value = ''
   notice.value = ''
   const asked = Number(quantity.value)
+
+  // Si es el organizador en Vista de comprador: simula la confirmación sin llamar al backend
+  if (isOrganizerPreview.value) {
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    const simulatedTickets = Array.from({ length: asked }, (_, idx) => ({
+      entradaId: `sim-${idx + 1}-${Date.now()}`,
+      codigoCorto: `SIM-${Math.random().toString(36).substring(2, 8).toUpperCase()}`
+    }))
+    purchase.value = {
+      isSimulated: true,
+      cantidad: asked,
+      montoTotal: unitPrice.value * asked,
+      moneda: event.value.currency || 'PEN',
+      entradas: simulatedTickets
+    }
+    quantity.value = 1
+    buying.value = false
+    return
+  }
+
+  // Compra real para asistentes
   try {
     purchase.value = await purchaseService.buy({
       eventId: route.params.id,
@@ -98,11 +145,9 @@ async function confirm() {
     })
     newRequestId()
     quantity.value = 1
-    // El aforo nuevo se muestra sin recargar la página.
     await refresh()
   } catch (failure) {
     error.value = failure.message
-    // La compra fue rechazada: se informa la disponibilidad actual.
     await refresh()
     if (cancelled.value) {
       notice.value = 'El evento fue cancelado y ya no está disponible.'
@@ -125,22 +170,16 @@ function buyMore() {
 
 watch(quantity, newRequestId)
 
-function onVisibilityChange() {
-  if (document.visibilityState === 'visible' && !buying.value) refresh()
-}
-
 onMounted(async () => {
   newRequestId()
   await load()
   timer = setInterval(() => {
     if (document.visibilityState === 'visible' && !buying.value) refresh()
   }, 15000)
-  document.addEventListener('visibilitychange', onVisibilityChange)
 })
 
 onBeforeUnmount(() => {
   clearInterval(timer)
-  document.removeEventListener('visibilitychange', onVisibilityChange)
 })
 </script>
 
@@ -160,9 +199,23 @@ onBeforeUnmount(() => {
     </q-banner>
 
     <template v-if="event">
+      <!-- Banner de Simulación cuando el organizador prueba la vista de comprador -->
+      <div v-if="isOrganizerPreview" class="sim-banner" role="status">
+        <q-icon name="visibility" size="22px" color="amber-8" />
+        <div>
+          <strong>Modo Vista Previa de Comprador (Simulación)</strong>
+          <p style="margin: 2px 0 0; font-size: 13px; opacity: 0.9;">
+            Estás recorriendo el flujo exactamente como lo ve un cliente. Al confirmar,
+            <strong>no se realizará una compra real en el servidor</strong> ni se descontarán cupos.
+          </p>
+        </div>
+      </div>
+
       <!-- Encabezado de página -->
       <header class="checkout-header">
-        <div class="eyebrow">CHECKOUT · COMPRA SEGURA</div>
+        <div class="eyebrow">
+          {{ isOrganizerPreview ? 'VISTA PREVIA · SIMULACIÓN DE CHECKOUT' : 'CHECKOUT · COMPRA SEGURA' }}
+        </div>
         <h1 class="page-heading checkout-header__title">{{ event.name }}</h1>
         <div class="checkout-header__meta">
           <span>
@@ -176,23 +229,66 @@ onBeforeUnmount(() => {
         </div>
       </header>
 
-      <!-- Vista de Confirmación Exitosa -->
-      <section v-if="purchase" class="surface confirmation-card" role="status">
-        <div class="confirmation-card__badge">
-          <q-icon name="check_circle" size="34px" color="positive" />
+      <!-- Vista de Confirmación (Real o Simulada) -->
+      <section
+        v-if="purchase"
+        class="surface confirmation-card"
+        :class="{ 'confirmation-card--sim': purchase.isSimulated }"
+        role="status"
+      >
+        <div
+          class="confirmation-card__badge"
+          :class="{ 'confirmation-card__badge--sim': purchase.isSimulated }"
+        >
+          <q-icon
+            :name="purchase.isSimulated ? 'science' : 'check_circle'"
+            size="34px"
+            :color="purchase.isSimulated ? 'amber-9' : 'positive'"
+          />
         </div>
-        <div class="eyebrow" style="margin-bottom: 6px;">ORDEN COMPLETADA</div>
-        <h2 class="confirmation-card__title">¡Tus entradas están listas!</h2>
+
+        <div class="eyebrow" style="margin-bottom: 6px;">
+          {{
+            purchase.isSimulated
+              ? 'SIMULACIÓN COMPLETADA · NO ES UNA COMPRA REAL'
+              : 'ORDEN COMPLETADA'
+          }}
+        </div>
+
+        <h2 class="confirmation-card__title">
+          {{
+            purchase.isSimulated
+              ? '¡Así vería tu comprador la confirmación!'
+              : '¡Tus entradas están listas!'
+          }}
+        </h2>
+
         <p class="confirmation-card__sub">
-          Confirmamos <strong>{{ purchase.cantidad }}</strong>
-          {{ purchase.cantidad === 1 ? 'entrada' : 'entradas' }} por un total de
-          <strong>{{ money(purchase.montoTotal, purchase.moneda) }}</strong>.
+          <template v-if="purchase.isSimulated">
+            Se simuló la selección de <strong>{{ purchase.cantidad }}</strong>
+            {{ purchase.cantidad === 1 ? 'entrada' : 'entradas' }} por
+            <strong>{{ money(purchase.montoTotal, purchase.moneda) }}</strong>. Esta operación no
+            se registró en la base de datos ni genera acceso al evento.
+          </template>
+          <template v-else>
+            Confirmamos <strong>{{ purchase.cantidad }}</strong>
+            {{ purchase.cantidad === 1 ? 'entrada' : 'entradas' }} por un total de
+            <strong>{{ money(purchase.montoTotal, purchase.moneda) }}</strong>.
+          </template>
         </p>
 
         <div class="issued-tickets">
           <div class="issued-tickets__header">
-            <span>Códigos de acceso emitidos</span>
-            <small>Disponibles en tu billetera con QR</small>
+            <span>
+              {{
+                purchase.isSimulated
+                  ? 'Códigos de ejemplo (no válidos en puerta)'
+                  : 'Códigos de acceso emitidos'
+              }}
+            </span>
+            <small>
+              {{ purchase.isSimulated ? 'Vista previa de organizador' : 'Disponibles en tu billetera con QR' }}
+            </small>
           </div>
           <div class="issued-tickets__grid">
             <div
@@ -207,11 +303,27 @@ onBeforeUnmount(() => {
         </div>
 
         <p class="muted" style="font-size: 13px; margin: 16px 0 24px;">
-          Aún quedan <strong>{{ available }}</strong> cupos disponibles para este evento.
+          <template v-if="purchase.isSimulated">
+            El aforo real del evento sigue intacto en <strong>{{ available }}</strong> cupos disponibles.
+          </template>
+          <template v-else>
+            Aún quedan <strong>{{ available }}</strong> cupos disponibles para este evento.
+          </template>
         </p>
 
         <div class="confirmation-card__actions">
           <q-btn
+            v-if="purchase.isSimulated"
+            unelevated
+            no-caps
+            color="primary"
+            icon="arrow_back"
+            label="Volver al panel de mi evento"
+            class="pill-btn"
+            :to="'/evento/' + route.params.id"
+          />
+          <q-btn
+            v-else
             unelevated
             no-caps
             color="primary"
@@ -225,7 +337,7 @@ onBeforeUnmount(() => {
             outline
             no-caps
             color="primary"
-            label="Comprar más entradas"
+            :label="purchase.isSimulated ? 'Probar otra simulación' : 'Comprar más entradas'"
             class="pill-btn"
             @click="buyMore"
           />
@@ -326,7 +438,11 @@ onBeforeUnmount(() => {
                   <strong>{{ buyerName }}</strong>
                   <span v-if="buyerEmail" class="muted">{{ buyerEmail }}</span>
                 </div>
-                <q-badge color="positive" outline label="Cuenta verificada" />
+                <q-badge
+                  :color="isOrganizerPreview ? 'amber-8' : 'positive'"
+                  outline
+                  :label="isOrganizerPreview ? 'Modo vista previa' : 'Cuenta verificada'"
+                />
               </div>
 
               <div class="perks-row">
@@ -393,9 +509,9 @@ onBeforeUnmount(() => {
               <q-btn
                 unelevated
                 no-caps
-                color="primary"
-                icon="lock"
-                label="Confirmar compra"
+                :color="isOrganizerPreview ? 'amber-9' : 'primary'"
+                :icon="isOrganizerPreview ? 'science' : 'lock'"
+                :label="isOrganizerPreview ? 'Simular compra (Vista previa)' : 'Confirmar compra'"
                 class="full-width summary-cta"
                 :loading="buying"
                 :disable="!canBuy"
@@ -403,8 +519,12 @@ onBeforeUnmount(() => {
               />
 
               <p class="summary-footnote">
-                <q-icon name="verified_user" size="14px" />
-                La disponibilidad se reserva atómicamente en el servidor al confirmar.
+                <q-icon :name="isOrganizerPreview ? 'info' : 'verified_user'" size="14px" />
+                {{
+                  isOrganizerPreview
+                    ? 'Simulación local: no afecta cupos ni base de datos.'
+                    : 'La disponibilidad se reserva atómicamente en el servidor al confirmar.'
+                }}
               </p>
             </div>
           </div>
@@ -417,6 +537,18 @@ onBeforeUnmount(() => {
 <style scoped>
 .checkout-page {
   padding-bottom: 56px;
+}
+
+.sim-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  margin-bottom: 20px;
+  border-radius: 14px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: var(--text-primary, var(--ink));
 }
 
 .checkout-header {
@@ -441,7 +573,6 @@ onBeforeUnmount(() => {
   gap: 6px;
 }
 
-/* Grid 2 Columnas */
 .checkout-layout {
   display: grid;
   grid-template-columns: minmax(0, 1.45fr) minmax(320px, 1fr);
@@ -493,7 +624,6 @@ onBeforeUnmount(() => {
   font-size: 13.5px;
 }
 
-/* Selector tipo caja de entrada */
 .ticket-selector {
   display: flex;
   justify-content: space-between;
@@ -562,7 +692,6 @@ onBeforeUnmount(() => {
   margin: 10px 0 0;
 }
 
-/* Titular y garantías */
 .buyer-box {
   display: flex;
   align-items: center;
@@ -620,7 +749,6 @@ onBeforeUnmount(() => {
   border-radius: 10px;
 }
 
-/* Tarjeta Resumen Derecha */
 .checkout-sidebar {
   position: sticky;
   top: 88px;
@@ -731,12 +859,15 @@ onBeforeUnmount(() => {
   margin: 12px 0 0;
 }
 
-/* Confirmación */
 .confirmation-card {
   max-width: 640px;
   margin: 0 auto;
   padding: 36px 32px;
   text-align: center;
+}
+
+.confirmation-card--sim {
+  border: 1.5px dashed rgba(245, 158, 11, 0.65);
 }
 
 .confirmation-card__badge {
@@ -748,6 +879,10 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   margin-bottom: 14px;
+}
+
+.confirmation-card__badge--sim {
+  background: rgba(245, 158, 11, 0.16);
 }
 
 .confirmation-card__title {

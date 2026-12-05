@@ -71,14 +71,13 @@ function logout() {
               'nav-pill-active':
                 route.path.startsWith('/organizador/mis-eventos') ||
                 route.path.startsWith('/organizador/crear-evento') ||
-                route.path.startsWith('/organizador/editar-evento')
+                route.path.startsWith('/organizador/editar-evento') ||
+                route.path.startsWith('/organizador/asistentes') ||
+                route.path.startsWith('/organizador/checkin')
             }"
           >
             Mis eventos
           </router-link>
-          <!-- ---------------- -->
-          <!-- SANTIAGO CHECK-IN -->
-          <router-link v-if="!session.user.isAdministrator" to="/organizador/asistentes" active-class="nav-pill-active">Check-in Puerta</router-link>
           <!-- ---------------- -->
           <router-link to="/avisos" active-class="nav-pill-active">
             Avisos
@@ -172,15 +171,14 @@ function logout() {
             'nav-pill-active':
               route.path.startsWith('/organizador/mis-eventos') ||
               route.path.startsWith('/organizador/crear-evento') ||
-              route.path.startsWith('/organizador/editar-evento')
+              route.path.startsWith('/organizador/editar-evento') ||
+              route.path.startsWith('/organizador/asistentes') ||
+              route.path.startsWith('/organizador/checkin')
           }"
           @click="menu = false"
         >
           Mis eventos
         </router-link>
-        <!-- ---------------- -->
-        <!-- SANTIAGO CHECK-IN -->
-        <router-link v-if="!session.user.isAdministrator" to="/organizador/asistentes" active-class="nav-pill-active" @click="menu = false">Check-in Puerta</router-link>
         <!-- ---------------- -->
         <router-link to="/avisos" active-class="nav-pill-active" @click="menu = false">
           Avisos

@@ -501,7 +501,7 @@ async function handleDownload() {
 
 .voucher-ticket__hint-box strong {
   font-size: 13px;
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .voucher-ticket__hint-box span {

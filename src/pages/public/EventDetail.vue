@@ -899,7 +899,7 @@ onBeforeUnmount(() => {
   height: 34px;
   border-radius: 50%;
   background: rgba(124, 92, 245, 0.16);
-  color: var(--brand);
+  color: var(--brand-text);
   display: flex;
   align-items: center;
   justify-content: center;

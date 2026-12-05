@@ -7,7 +7,9 @@ const props = defineProps({
   message: { type: String, default: '' },
   confirmLabel: { type: String, default: 'Confirmar' },
   color: { type: String, default: 'negative' },
-  busy: { type: Boolean, default: false }
+  busy: { type: Boolean, default: false },
+  defaultMotivo: { type: String, default: '' },
+  motivoLabel: { type: String, default: 'Motivo de la acción *' }
 })
 const emit = defineEmits(['update:modelValue', 'confirm'])
 
@@ -20,7 +22,7 @@ watch(
   () => props.modelValue,
   (open) => {
     if (open) {
-      motivo.value = ''
+      motivo.value = props.defaultMotivo
       confirmed.value = false
     }
   }
@@ -51,7 +53,7 @@ function submit() {
           autogrow
           maxlength="300"
           counter
-          label="Motivo de la acción *"
+          :label="motivoLabel"
           hint="Mínimo 3 caracteres. Queda registrado para auditoría."
           :disable="busy"
         />

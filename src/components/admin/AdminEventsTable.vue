@@ -9,6 +9,7 @@ const loading = ref(false)
 const error = ref('')
 const search = ref('')
 const status = ref('')
+const moderation = ref('')
 const pagination = ref({ page: 1, rowsPerPage: 10, rowsNumber: 0 })
 
 const STATUS_OPTIONS = [
@@ -17,6 +18,15 @@ const STATUS_OPTIONS = [
   { label: 'Publicado', value: 'Publicado' },
   { label: 'Finalizado', value: 'Finalizado' },
   { label: 'Cancelado', value: 'Cancelado' }
+]
+
+const MODERATION_OPTIONS = [
+  { label: 'Toda moderación', value: '' },
+  { label: 'Pendiente de revisión', value: 'PendienteRevision' },
+  { label: 'Aprobado', value: 'Aprobado' },
+  { label: 'Rechazado', value: 'Rechazado' },
+  { label: 'Suspendido', value: 'Suspendido' },
+  { label: 'Retirado', value: 'Retirado' }
 ]
 
 const columns = [
@@ -31,6 +41,7 @@ const columns = [
 const MODERATION_LABELS = {
   Aprobado: { label: 'Aprobado', color: 'positive' },
   PendienteRevision: { label: 'Pendiente de revisión', color: 'warning' },
+  Rechazado: { label: 'Rechazado', color: 'red-4' },
   Suspendido: { label: 'Suspendido', color: 'orange' },
   Retirado: { label: 'Retirado', color: 'negative' }
 }
@@ -50,6 +61,7 @@ async function load(page = pagination.value.page) {
     const res = await eventService.adminGetEvents({
       buscar: search.value.trim(),
       estado: status.value,
+      moderacion: moderation.value,
       pagina: page,
       tamanoPagina: pagination.value.rowsPerPage
     })
@@ -77,7 +89,7 @@ watch(search, () => {
   clearTimeout(timer)
   timer = setTimeout(() => load(1), 350)
 })
-watch(status, () => load(1))
+watch([status, moderation], () => load(1))
 
 onMounted(() => load(1))
 onBeforeUnmount(() => clearTimeout(timer))
@@ -108,6 +120,16 @@ defineExpose({ refresh: () => load() })
         label="Estado"
         style="min-width: 170px"
       />
+      <q-select
+        v-model="moderation"
+        :options="MODERATION_OPTIONS"
+        emit-value
+        map-options
+        outlined
+        dense
+        label="Moderación"
+        style="min-width: 200px"
+      />
     </div>
 
     <q-banner v-if="error" class="error" role="alert">{{ error }}</q-banner>
@@ -137,6 +159,28 @@ defineExpose({ refresh: () => load() })
       <template #body-cell-acciones="props">
         <q-td :props="props">
           <template v-if="canModerate(props.row)">
+            <q-btn
+              v-if="props.row.estado === 'Publicado' && ['PendienteRevision', 'Suspendido'].includes(props.row.estadoModeracion)"
+              flat
+              no-caps
+              dense
+              color="positive"
+              icon="check_circle"
+              :label="props.row.estadoModeracion === 'Suspendido' ? 'Reactivar' : 'Aprobar'"
+              class="q-mr-sm"
+              @click="emit('moderate', { event: props.row, accion: 'Aprobar' })"
+            />
+            <q-btn
+              v-if="props.row.estado === 'Publicado' && props.row.estadoModeracion === 'PendienteRevision'"
+              flat
+              no-caps
+              dense
+              color="negative"
+              icon="block"
+              label="Rechazar"
+              class="q-mr-sm"
+              @click="emit('moderate', { event: props.row, accion: 'Rechazar' })"
+            />
             <q-btn
               flat
               no-caps

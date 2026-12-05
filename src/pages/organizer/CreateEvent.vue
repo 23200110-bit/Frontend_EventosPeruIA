@@ -313,13 +313,16 @@ async function submitEvent(shouldPublish) {
         ...payload,
         versionFila: originalEvent.value?.versionFila ?? null
       })
+      const wasRejected = originalEvent.value?.estadoModeracion === 'Rechazado'
       successMsg.value = shouldPublish
-        ? '¡Evento publicado con éxito!'
-        : 'Evento actualizado correctamente.'
+        ? 'Evento enviado a revisión. Se publicará cuando un administrador lo apruebe.'
+        : wasRejected
+          ? 'Evento corregido y enviado de nuevo a revisión.'
+          : 'Evento actualizado correctamente.'
     } else {
       await eventService.createEvent(payload)
       successMsg.value = shouldPublish
-        ? '¡Evento publicado con éxito!'
+        ? 'Evento enviado a revisión. Se publicará cuando un administrador lo apruebe.'
         : 'Evento guardado como borrador.'
     }
 
@@ -352,7 +355,7 @@ onMounted(init)
         {{ isEditMode ? 'Editar evento' : 'Crear nuevo evento' }}
       </h1>
       <p class="muted" style="margin: 0;">
-        Completa los datos principales. Puedes guardarlo como borrador o publicarlo al instante.
+        Completa los datos principales. Puedes guardarlo como borrador o enviarlo a publicar: un administrador lo revisará antes de que salga a la venta.
       </p>
     </div>
 
@@ -368,6 +371,16 @@ onMounted(init)
       Este evento ya finalizó o fue cancelado, por lo que su edición se encuentra cerrada (solo lectura).
     </q-banner>
 
+    <q-banner
+      v-if="originalEvent?.estadoModeracion === 'Rechazado'"
+      rounded
+      class="error"
+      style="margin-bottom: 16px;"
+    >
+      Un administrador no aprobó este evento.
+      <strong>Motivo:</strong> {{ originalEvent.motivoModeracion || 'revisa tus notificaciones.' }}
+      Corrígelo y al guardar se enviará de nuevo a revisión.
+    </q-banner>
     <q-banner v-if="errorMsg" class="error" role="alert" style="margin-bottom: 16px;">
       {{ errorMsg }}
     </q-banner>

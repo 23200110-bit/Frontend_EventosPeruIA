@@ -72,10 +72,11 @@ export const eventService = {
       body: JSON.stringify({ estado, motivo, confirmado: true })
     })
   },
-  adminGetEvents({ buscar = '', estado = '', pagina = 1, tamanoPagina = 10 } = {}) {
+  adminGetEvents({ buscar = '', estado = '', moderacion = '', pagina = 1, tamanoPagina = 10 } = {}) {
     const params = new URLSearchParams({ pagina, tamanoPagina })
     if (buscar) params.set('buscar', buscar)
     if (estado) params.set('estado', estado)
+    if (moderacion) params.set('moderacion', moderacion)
     return get(`/admin/eventos?${params}`)
   },
   adminModerateEvent(id, { accion, motivo }) {

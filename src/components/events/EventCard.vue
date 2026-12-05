@@ -1,5 +1,7 @@
 <script setup>
-import { ref, watch, computed } from 'vue'
+import { ref, watch, computed, onMounted } from 'vue'
+import { session } from '@/stores/authStore'
+import { eventService } from '@/services/eventService'
 import { money, shortDate } from '@/utils/formatters'
 
 const props = defineProps({
@@ -14,15 +16,21 @@ const props = defineProps({
 })
 
 const imageFailed = ref(false)
+const myEventIds = ref(cachedIds || new Set())
+
+const isOwnEvent = computed(() => {
+  if (!session.user || !props.event?.id) return false
+  return myEventIds.value.has(Number(props.event.id))
+})
 
 const spots = computed(() =>
   typeof props.event.availableSpots === 'number' ? props.event.availableSpots : null
 )
 
-// Agotado sólo con dato explícito: un campo ausente no marca el evento como agotado
-const isSoldOut = computed(() => props.event.isSoldOut === true || (spots.value !== null && spots.value <= 0))
+const isSoldOut = computed(
+  () => props.event.isSoldOut === true || (spots.value !== null && spots.value <= 0)
+)
 
-// Últimas entradas: quedan 5 o menos, o el 10 % del aforo si el aforo es grande
 const hasLimitedTickets = computed(() => {
   if (isSoldOut.value || spots.value === null) return false
   const capacity = Number(props.event.capacity) || 0
@@ -40,6 +48,25 @@ const place = computed(() =>
   [props.event.venue || props.event.address, props.event.city].filter(Boolean).join(' · ')
 )
 
+onMounted(async () => {
+  if (!session.user) return
+  myEventIds.value = await loadMyEventIdsOnce()
+})
+
+watch(
+  () => session.user,
+  async (u) => {
+    if (!u) {
+      cachedUserKey = ''
+      cachedIds = null
+      inFlightPromise = null
+      myEventIds.value = new Set()
+    } else {
+      myEventIds.value = await loadMyEventIdsOnce()
+    }
+  }
+)
+
 watch(
   () => props.event.imageUrl,
   () => {
@@ -48,8 +75,43 @@ watch(
 )
 </script>
 
+<script>
+// Caché compartida a nivel de módulo: 1 sola petición al servidor para todas las tarjetas
+let cachedUserKey = ''
+let cachedIds = null
+let inFlightPromise = null
+
+async function loadMyEventIdsOnce() {
+  const userKey = String(session.user?.userId ?? session.user?.id ?? session.user?.email ?? '')
+  if (!userKey) return new Set()
+  if (cachedUserKey === userKey && cachedIds) return cachedIds
+
+  if (!inFlightPromise) {
+    inFlightPromise = eventService
+      .getMyEvents()
+      .then((mine) => {
+        const list = Array.isArray(mine) ? mine : mine?.items || []
+        cachedIds = new Set(
+          list.map((e) => Number(e.eventoId ?? e.eventId ?? e.id)).filter(Boolean)
+        )
+        cachedUserKey = userKey
+        return cachedIds
+      })
+      .catch(() => new Set())
+      .finally(() => {
+        inFlightPromise = null
+      })
+  }
+  return inFlightPromise
+}
+</script>
+
 <template>
-  <router-link :to="'/evento/' + event.id" class="event-card ui-card">
+  <router-link
+    :to="'/evento/' + event.id"
+    class="event-card ui-card"
+    :class="{ 'ui-card--own': isOwnEvent }"
+  >
     <div class="event-cover ui-cover" :class="'cover-' + (index % 4)">
       <img
         v-if="event.imageUrl && !imageFailed"
@@ -60,25 +122,38 @@ watch(
         decoding="async"
         @error="imageFailed = true"
       />
-      <strong v-else class="ui-cover-initial" aria-hidden="true">{{ (event.name || '?').slice(0, 1) }}</strong>
+      <strong v-else class="ui-cover-initial" aria-hidden="true">
+        {{ (event.name || '?').slice(0, 1) }}
+      </strong>
       <div class="ui-cover-shade" aria-hidden="true"></div>
       <div class="ui-cover-badges">
         <span v-if="event.category" class="ui-tag ui-tag--category">{{ event.category }}</span>
-        <span v-if="isSoldOut" class="ui-tag ui-tag--soldout">Agotado</span>
-        <span v-else-if="hasLimitedTickets" class="ui-tag ui-tag--limited">Últimas entradas</span>
+
+        <div class="ui-cover-badges__right">
+          <span v-if="isOwnEvent" class="ui-tag ui-tag--own">★ Tu evento</span>
+          <span v-if="isSoldOut" class="ui-tag ui-tag--soldout">Agotado</span>
+          <span v-else-if="hasLimitedTickets" class="ui-tag ui-tag--limited">Últimas entradas</span>
+        </div>
       </div>
     </div>
 
     <div class="event-info ui-card-body">
-      <small class="ui-card-date">{{ shortDate(event.startDate) }}</small>
+      <small class="ui-card-date">
+        {{ shortDate(event.startDate) }}<template v-if="event.endDate"> — {{ shortDate(event.endDate) }}</template>
+      </small>
       <h3 class="ui-card-title">{{ event.name }}</h3>
       <p v-if="place" class="ui-card-place">
         <q-icon name="place" size="16px" aria-hidden="true" />
         <span>{{ place }}</span>
       </p>
       <div class="event-bottom ui-card-bottom">
-        <strong class="ui-card-price" :class="{ 'is-free': priceLabel === 'Gratis' }">{{ priceLabel }}</strong>
-        <q-icon name="arrow_forward" size="18px" class="ui-card-arrow" aria-hidden="true" />
+        <strong class="ui-card-price" :class="{ 'is-free': priceLabel === 'Gratis' }">
+          {{ priceLabel }}
+        </strong>
+        <span class="ui-card-cta">
+          <small v-if="isOwnEvent" class="ui-card-own-hint">Gestionar</small>
+          <q-icon name="arrow_forward" size="18px" class="ui-card-arrow" aria-hidden="true" />
+        </span>
       </div>
     </div>
   </router-link>
@@ -95,6 +170,11 @@ watch(
   color: var(--text-primary);
   text-decoration: none;
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.ui-card--own {
+  border-color: rgba(124, 92, 245, 0.7);
+  box-shadow: 0 8px 24px -12px rgba(124, 92, 245, 0.65);
 }
 
 .ui-card:hover,
@@ -116,9 +196,6 @@ watch(
   display: flex;
   align-items: center;
   justify-content: center;
-}
-
-.ui-cover {
   background: linear-gradient(135deg, #2e2170, #7c5cf5);
 }
 
@@ -173,6 +250,14 @@ watch(
   z-index: 2;
 }
 
+.ui-cover-badges__right {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+}
+
 .ui-tag {
   border-radius: 999px;
   padding: 5px 11px;
@@ -188,16 +273,20 @@ watch(
   color: #ffffff;
 }
 
+.ui-tag--own {
+  background: rgba(124, 92, 245, 0.95);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
 .ui-tag--limited {
   background: #ffb020;
   color: #1a1203;
-  margin-left: auto;
 }
 
 .ui-tag--soldout {
   background: rgba(240, 240, 245, 0.95);
   color: #1f1f2e;
-  margin-left: auto;
 }
 
 .ui-card-body {
@@ -261,6 +350,18 @@ watch(
   color: var(--free-text);
 }
 
+.ui-card-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ui-card-own-hint {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--brand);
+}
+
 .ui-card-arrow {
   color: var(--text-secondary);
   transition: transform 0.2s ease, color 0.2s ease;
@@ -269,17 +370,5 @@ watch(
 .ui-card:hover .ui-card-arrow {
   transform: translateX(3px);
   color: var(--brand-text);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ui-card,
-  .ui-cover img,
-  .ui-card-arrow {
-    transition: none;
-  }
-  .ui-card:hover,
-  .ui-card:hover .ui-cover img {
-    transform: none;
-  }
 }
 </style>

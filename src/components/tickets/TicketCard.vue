@@ -12,7 +12,6 @@ const props = defineProps({
     type: Boolean,
     default: false
   },
-  // [AGREGADO] Indica si el usuario ya publicó una reseña activa en este evento
   alreadyReviewed: {
     type: Boolean,
     default: false
@@ -25,31 +24,30 @@ const statusMeta = computed(() => getTicketStatusMeta(props.ticket.estado))
 const isCanceled = computed(
   () => props.ticket.pendienteReembolso || statusMeta.value.key === 'anulada'
 )
-// [AGREGADO HU-13] Detecta si la entrada ya fue utilizada
 const isUsed = computed(() => statusMeta.value.key === 'utilizada')
 
-// [AGREGADO] Solo habilita reseñas cuando la fecha del evento ya culminó
+// Comprueba el estado real del evento si el endpoint lo envía; si no, usa fechaFin o fechaEvento
 const isEventFinished = computed(() => {
+  const eventStatus = String(
+    props.ticket.estadoEvento || props.ticket.eventoEstado || ''
+  ).toLowerCase()
+  if (eventStatus) return eventStatus === 'finalizado'
+
   const rawEnd = props.ticket.fechaFin || props.ticket.fechaEvento
   if (!rawEnd) return false
   return new Date(rawEnd) < new Date()
 })
 
-// [AGREGADO] Solo permite abrir/usar el QR a partir del día programado del evento
-const canUseTicketToday = computed(() => {
+// Habilita el QR desde 2 horas antes del inicio del evento (sincronizado con apertura de puertas)
+const canOpenQr = computed(() => {
   const rawStart = props.ticket.fechaEvento
   if (!rawStart) return true
-  const eventDate = new Date(rawStart)
-  const now = new Date()
-  const startOfEventDay = new Date(
-    eventDate.getFullYear(),
-    eventDate.getMonth(),
-    eventDate.getDate()
-  )
-  return now >= startOfEventDay
+  const startMs = new Date(rawStart).getTime()
+  if (Number.isNaN(startMs)) return true
+  const openDoorsTime = startMs - 2 * 60 * 60 * 1000
+  return Date.now() >= openDoorsTime
 })
 
-// [AGREGADO] Estados excluyentes para reseñar o ver la reseña ya publicada
 const canWriteReview = computed(
   () => isUsed.value && isEventFinished.value && !props.alreadyReviewed
 )
@@ -79,7 +77,7 @@ const showAlreadyReviewed = computed(
           <div class="ticket-card__meta">
             <span>
               <q-icon name="calendar_today" size="14px" />
-              {{ date(ticket.fechaEvento) }}
+              {{ date(ticket.fechaEvento) }}<template v-if="ticket.fechaFin"> — {{ date(ticket.fechaFin) }}</template>
             </span>
             <span>
               <q-icon name="location_on" size="14px" />
@@ -112,7 +110,6 @@ const showAlreadyReviewed = computed(
         <div class="ticket-card__actions">
           <router-link :to="'/evento/' + ticket.eventoId">Ver evento</router-link>
 
-          <!-- [AGREGADO HU-13] Solo si el evento culminó, la entrada fue utilizada y aún no reseñó -->
           <q-btn
             v-if="canWriteReview"
             unelevated
@@ -126,7 +123,6 @@ const showAlreadyReviewed = computed(
             }"
           />
 
-          <!-- [AGREGADO HU-13] Si ya reseñó el evento, muestra confirmación y permite ver su reseña -->
           <q-btn
             v-else-if="showAlreadyReviewed"
             unelevated
@@ -140,20 +136,19 @@ const showAlreadyReviewed = computed(
             }"
           />
 
-          <!-- [MODIFICADO] Solo permite abrir/usar el QR en la fecha del evento -->
           <span style="display: inline-block;">
             <q-btn
               unelevated
               no-caps
               icon="qr_code_2"
-              :label="canUseTicketToday ? 'Ver entrada' : 'Disponible el día del evento'"
+              :label="canOpenQr ? 'Ver entrada' : 'Disponible 2 h antes'"
               class="ticket-card__btn"
               :loading="loading"
-              :disable="!canUseTicketToday || isCanceled"
+              :disable="!canOpenQr || isCanceled"
               @click="emit('select', ticket)"
             />
-            <q-tooltip v-if="!canUseTicketToday && !isCanceled">
-              Podrás abrir y usar tu entrada QR a partir del {{ date(ticket.fechaEvento) }}.
+            <q-tooltip v-if="!canOpenQr && !isCanceled">
+              Podrás abrir y usar tu entrada QR desde 2 horas antes del evento ({{ date(ticket.fechaEvento) }}).
             </q-tooltip>
           </span>
         </div>
@@ -338,7 +333,6 @@ const showAlreadyReviewed = computed(
   background: color-mix(in srgb, var(--warning) 25%, transparent);
 }
 
-/* [AGREGADO HU-13] Estilo de insignia/botón cuando ya reseñaste */
 .ticket-card__reviewed-btn {
   background: #e1f7ea;
   color: #157a44;

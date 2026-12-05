@@ -32,15 +32,30 @@ const isPendingReview = computed(() => {
   return st.includes('public') && mod === 'pendienterevision'
 })
 
+// Decisión negativa del administrador (rechazado, suspendido o retirado).
+const MODERATION_BLOCKED = {
+  rechazado: { label: 'No aprobado', color: 'negative' },
+  suspendido: { label: 'Suspendido', color: 'orange-8' },
+  retirado: { label: 'Retirado', color: 'negative' }
+}
+const blockedModeration = computed(() => {
+  if (isConcluded.value) return null
+  const st = (props.event.estado || '').toLowerCase()
+  if (!st.includes('public')) return null
+  return MODERATION_BLOCKED[(props.event.estadoModeracion || '').toLowerCase()] || null
+})
+
 const displayStatus = computed(() => {
   if (isConcluded.value) return 'Finalizado'
   if (isPendingReview.value) return 'Pendiente de revisión'
+  if (blockedModeration.value) return blockedModeration.value.label
   return props.event.estado || 'Borrador'
 })
 
 const statusColor = computed(() => {
   if (isConcluded.value) return 'blue-grey-7'
   if (isPendingReview.value) return 'warning'
+  if (blockedModeration.value) return blockedModeration.value.color
   const st = (props.event.estado || '').toLowerCase()
   if (st.includes('public')) return 'positive'
   if (st.includes('borrador')) return 'grey-7'
@@ -99,6 +114,15 @@ const canCancel = computed(() => {
           </div>
           <p class="muted" style="margin: 4px 0 0;">
             {{ event.categoria?.nombre || 'General' }} · {{ date(event.fechaInicio) }} · {{ event.ciudad }}
+          </p>
+          <p v-if="isPendingReview" class="moderation-note moderation-note--info">
+            Un administrador está revisando tu evento. Se publicará cuando lo apruebe.
+          </p>
+          <p v-else-if="blockedModeration" class="moderation-note">
+            <strong>Motivo:</strong> {{ event.motivoModeracion || 'Revisa tus notificaciones.' }}
+            <template v-if="(event.estadoModeracion || '').toLowerCase() === 'rechazado'">
+              Edítalo para corregirlo y se enviará de nuevo a revisión.
+            </template>
           </p>
         </div>
       </div>
@@ -189,5 +213,20 @@ const canCancel = computed(() => {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+</style>
+
+<style scoped>
+.moderation-note {
+  margin: 8px 0 0;
+  padding: 6px 10px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  background: #fdecec;
+  color: #8a1c1c;
+}
+.moderation-note--info {
+  background: #fff6e0;
+  color: #7a5200;
 }
 </style>

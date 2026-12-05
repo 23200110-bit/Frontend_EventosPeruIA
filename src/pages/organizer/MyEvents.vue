@@ -21,6 +21,7 @@ const TABS = [
   'Todos',
   'Borrador',
   'Pendiente de revisión',
+  'No aprobado',
   'Publicado',
   'Finalizado',
   'Cancelado'
@@ -43,12 +44,21 @@ function isPendingReview(ev) {
   return st.includes('public') && mod === 'pendienterevision'
 }
 
+// Rechazado, suspendido o retirado por el administrador.
+function isBlocked(ev) {
+  if (isEventConcluded(ev)) return false
+  const st = (ev.estado || '').toLowerCase()
+  const mod = (ev.estadoModeracion || '').toLowerCase()
+  return st.includes('public') && ['rechazado', 'suspendido', 'retirado'].includes(mod)
+}
+
 const kpis = computed(() => {
   const total = events.value.length
   const published = events.value.filter(
     (e) =>
       (e.estado || '').toLowerCase().includes('public') &&
       !isPendingReview(e) &&
+      !isBlocked(e) &&
       !isEventConcluded(e)
   ).length
   const ticketsSold = events.value.reduce(
@@ -66,10 +76,12 @@ const tabCounts = computed(() => ({
   Todos: events.value.length,
   Borrador: events.value.filter((e) => (e.estado || '').toLowerCase().includes('borrador')).length,
   'Pendiente de revisión': events.value.filter((e) => isPendingReview(e)).length,
+  'No aprobado': events.value.filter((e) => isBlocked(e)).length,
   Publicado: events.value.filter(
     (e) =>
       (e.estado || '').toLowerCase().includes('public') &&
       !isPendingReview(e) &&
+      !isBlocked(e) &&
       !isEventConcluded(e)
   ).length,
   Finalizado: events.value.filter((e) => isEventConcluded(e)).length,
@@ -86,13 +98,15 @@ const filteredEvents = computed(() => {
 
     const st = (ev.estado || '').toLowerCase()
     const pending = isPendingReview(ev)
+    const blocked = isBlocked(ev)
     const concluded = isEventConcluded(ev)
 
     const matchesTab =
       activeTab.value === 'Todos' ||
       (activeTab.value === 'Borrador' && st.includes('borrador')) ||
       (activeTab.value === 'Pendiente de revisión' && pending) ||
-      (activeTab.value === 'Publicado' && st.includes('public') && !pending && !concluded) ||
+      (activeTab.value === 'No aprobado' && blocked) ||
+      (activeTab.value === 'Publicado' && st.includes('public') && !pending && !blocked && !concluded) ||
       (activeTab.value === 'Finalizado' && concluded) ||
       (activeTab.value === 'Cancelado' && st.includes('cancel'))
 

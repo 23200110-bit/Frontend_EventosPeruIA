@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import EventCard from '@/components/events/EventCard.vue'
 import { eventService } from '@/services/eventService'
 import { ticketService } from '@/services/ticketService'
 import { session } from '@/stores/authStore'
@@ -11,6 +12,7 @@ const router = useRouter()
 
 const eventId = Number(route.params.eventoId)
 const event = ref(null)
+const sameCategoryEvents = ref([])
 const ticketInfo = ref(null)
 const alreadyReviewed = ref(false)
 const busy = ref(true)
@@ -42,6 +44,38 @@ const isFinished = computed(() => {
   return String(event.value.status || '').toLowerCase() === 'finalizado'
 })
 
+async function loadSameCategoryEvents(detail) {
+  try {
+    let catId = detail?.categoryId ?? null
+    if (!catId && detail?.category) {
+      const cats = await eventService.getCategories().catch(() => [])
+      const match = (Array.isArray(cats) ? cats : []).find(
+        (c) => String(c.name || '').trim().toLowerCase() === String(detail.category).trim().toLowerCase()
+      )
+      catId = match?.id ?? null
+    }
+
+    const res = await eventService.searchEvents({
+      page: 1,
+      pageSize: 8,
+      filter: catId ? { categoryId: catId } : {}
+    })
+    const list = Array.isArray(res) ? res : res?.items || []
+    sameCategoryEvents.value = list
+      .filter((e) => {
+        if (Number(e.id) === eventId) return false
+        if (catId && e.categoryId) return Number(e.categoryId) === Number(catId)
+        if (detail?.category && e.category) {
+          return String(e.category).trim().toLowerCase() === String(detail.category).trim().toLowerCase()
+        }
+        return true
+      })
+      .slice(0, 3)
+  } catch {
+    sameCategoryEvents.value = []
+  }
+}
+
 async function load() {
   busy.value = true
   error.value = ''
@@ -53,6 +87,7 @@ async function load() {
       eventService.getEventReviews(eventId).catch(() => null)
     ])
     event.value = detail
+    void loadSameCategoryEvents(detail)
 
     if (currentUserId.value && reviewSummary?.reviews?.length) {
       alreadyReviewed.value = reviewSummary.reviews.some(
@@ -122,7 +157,7 @@ onMounted(load)
 </script>
 
 <template>
-  <q-page class="container" style="max-width: 720px;">
+  <q-page class="container" style="max-width: 920px;">
     <router-link to="/entradas" class="back-link">← Volver a mis entradas</router-link>
 
     <div class="eyebrow">CALIFICAR EXPERIENCIA · HU-13</div>
@@ -148,7 +183,8 @@ onMounted(load)
               {{ event.name }}
             </h2>
             <p class="muted" style="margin: 0; font-size: 13.5px;">
-              {{ date(event.startDate) }} · {{ event.venue }} ({{ event.city }})
+              {{ date(event.startDate) }}<template v-if="event.endDate"> — {{ date(event.endDate) }}</template>
+              · {{ event.venue }} ({{ event.city }})
             </p>
           </div>
 
@@ -176,7 +212,7 @@ onMounted(load)
             label="Ver mi reseña en el evento"
             :to="{ path: `/evento/${eventId}`, hash: '#resenas' }"
           />
-          <q-btn outline no-caps color="grey-8" label="Volver a mis entradas" to="/entradas" />
+          <q-btn outline no-caps color="primary" label="Volver a mis entradas" to="/entradas" />
         </div>
       </section>
 
@@ -232,7 +268,7 @@ onMounted(load)
             <q-btn
               flat
               no-caps
-              color="grey-8"
+              color="grey-6"
               label="Cancelar"
               to="/entradas"
               :disable="submitting"
@@ -249,14 +285,31 @@ onMounted(load)
           </div>
         </q-form>
       </section>
+
+      <!-- Recomendaciones filtradas estrictamente por la misma categoría -->
+      <section v-if="sameCategoryEvents.length" style="margin-top: 38px;">
+        <div class="eyebrow">MISMA CATEGORÍA · {{ event.category }}</div>
+        <h2 style="font-size: 20px; font-weight: 800; margin: 4px 0 16px;">
+          Más eventos de {{ event.category }} que podrían interesarte
+        </h2>
+        <div class="event-grid">
+          <EventCard
+            v-for="(ev, idx) in sameCategoryEvents"
+            :key="ev.id"
+            :event="ev"
+            :index="idx"
+          />
+        </div>
+      </section>
     </template>
   </q-page>
 </template>
 
 <style scoped>
 .verified-pill {
-  background: #e1f7ea;
-  color: #157a44;
+  background: rgba(34, 197, 94, 0.14);
+  color: #4ade80;
+  border: 1px solid rgba(34, 197, 94, 0.35);
   padding: 5px 12px;
   border-radius: 999px;
   font-size: 12px;
@@ -265,8 +318,9 @@ onMounted(load)
 }
 
 .rating-label {
-  background: #fff4d6;
-  color: #8a5a00;
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.35);
   padding: 4px 12px;
   border-radius: 999px;
   font-size: 13px;

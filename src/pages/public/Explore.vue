@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import EventCard from '@/components/events/EventCard.vue'
 import LoadError from '@/components/common/LoadError.vue'
 import { eventService } from '@/services/eventService'
+import { ticketService } from '@/services/ticketService'
+import { session } from '@/stores/authStore'
 import { limaDayKey } from '@/utils/formatters'
 
 const route = useRoute()
@@ -22,7 +24,6 @@ function loadMessage(e) {
   return e && (e.kind === 'timeout' || e.kind === 'network') ? LOAD_EVENTS_FAILED : (e && e.message) || LOAD_EVENTS_FAILED
 }
 
-// Íconos por nombre de categoría (cualquier otra usa el ícono genérico)
 const CATEGORY_ICONS = [
   [/rock|metal|punk/i, 'music_note'],
   [/electr|techno|house|dj/i, 'graphic_eq'],
@@ -41,6 +42,7 @@ function categoryIcon(name) {
 }
 
 const events = ref([])
+const pastEvents = ref([])
 const categories = ref([])
 const page = ref(1)
 const busy = ref(false)
@@ -58,7 +60,6 @@ const filter = reactive({
   to: ''
 })
 
-// Atajos de fecha y precio (el precio se filtra sobre la página cargada)
 const quick = reactive({
   when: '',
   price: ''
@@ -81,7 +82,6 @@ function pad(n) {
   return n < 10 ? '0' + n : String(n)
 }
 
-// Fecha local YYYY-MM-DD (no UTC: de noche en Perú UTC ya es el día siguiente)
 function localDay(d) {
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
 }
@@ -174,6 +174,73 @@ const sections = computed(() => {
   return out
 })
 
+// Carga eventos pasados / finalizados para poder entrar a revisar sus reseñas desde Inicio
+async function loadPastEvents() {
+  const candidateIds = new Set([57])
+  const collected = new Map()
+
+  try {
+    const res = await eventService.searchEvents({
+      page: 1,
+      pageSize: 12,
+      filter: { status: 'Finalizado' }
+    })
+    const list = Array.isArray(res) ? res : res?.items || []
+    for (const ev of list) {
+      const isPast =
+        String(ev.status || '').toLowerCase() === 'finalizado' ||
+        new Date(ev.endDate || ev.startDate) < new Date()
+      if (isPast && ev.id) {
+        collected.set(Number(ev.id), ev)
+      }
+    }
+  } catch {
+    // Continuar con candidatos de sesión
+  }
+
+  if (session.user) {
+    const [myTickets, myEvents] = await Promise.all([
+      ticketService.getMyTickets().catch(() => []),
+      eventService.getMyEvents().catch(() => [])
+    ])
+
+    for (const t of Array.isArray(myTickets) ? myTickets : []) {
+      const id = Number(t.eventoId ?? t.eventId)
+      if (id) candidateIds.add(id)
+    }
+
+    const mineList = Array.isArray(myEvents) ? myEvents : myEvents?.items || []
+    for (const e of mineList) {
+      const id = Number(e.eventoId ?? e.eventId ?? e.id)
+      const st = String(e.estado || e.status || '').toLowerCase()
+      const rawEnd = e.fechaFin || e.endDate || e.fechaInicio || e.startDate
+      if (id && (st === 'finalizado' || (rawEnd && new Date(rawEnd) < new Date()))) {
+        candidateIds.add(id)
+      }
+    }
+  }
+
+  const missingIds = [...candidateIds].filter((id) => !collected.has(id)).slice(0, 6)
+  if (missingIds.length) {
+    const details = await Promise.all(
+      missingIds.map((id) => eventService.getEventById(id).catch(() => null))
+    )
+    for (const ev of details) {
+      if (!ev || !ev.id) continue
+      const isPast =
+        String(ev.status || '').toLowerCase() === 'finalizado' ||
+        new Date(ev.endDate || ev.startDate) < new Date()
+      if (isPast) {
+        collected.set(Number(ev.id), ev)
+      }
+    }
+  }
+
+  pastEvents.value = [...collected.values()]
+    .sort((a, b) => new Date(b.endDate || b.startDate || 0) - new Date(a.endDate || a.startDate || 0))
+    .slice(0, 6)
+}
+
 function queryToFilter() {
   const q = route.query
   filter.query = q.query || ''
@@ -206,8 +273,6 @@ function filterToQuery() {
 }
 
 async function loadPageWithLookahead() {
-  // Pedir 13 y mostrar 12. La API pagina por pageSize: solapar las ventanas
-  // evita saltarse el evento 13 al pasar de una página visible a la siguiente.
   const start = (page.value - 1) * DISPLAY_PAGE_SIZE
   const apiPage = Math.floor(start / FETCH_PAGE_SIZE) + 1
   const offset = start % FETCH_PAGE_SIZE
@@ -331,11 +396,10 @@ onMounted(async () => {
   try {
     categories.value = await eventService.getCategories()
   } catch {
-    // Sin categorías la página sigue funcionando; el error visible lo da la carga de eventos.
     categories.value = []
   }
   queryToFilter()
-  await search(false)
+  await Promise.all([search(false), loadPastEvents()])
 })
 </script>
 
@@ -549,6 +613,25 @@ onMounted(async () => {
         <q-btn flat rounded no-caps icon="chevron_left" label="Anterior" :disable="page === 1 || busy" @click="move(-1)" />
         <q-btn v-if="next" flat rounded no-caps icon-right="chevron_right" label="Siguiente" :disable="!next || busy" @click="move(1)" />
       </div>
+
+      <!-- Sección de Eventos Pasados (para explorar ediciones concluidas y ver sus reseñas) -->
+      <section v-if="curatedMode && pastEvents.length" class="ui-rail past-rail">
+        <div class="ui-rail__head">
+          <h2 class="ui-rail__title">
+            <q-icon name="history" size="22px" aria-hidden="true" />
+            Eventos pasados
+          </h2>
+          <span class="ui-rail__meta">Ediciones concluidas · Revisa las reseñas de los asistentes</span>
+        </div>
+        <div class="event-grid">
+          <EventCard
+            v-for="(event, index) in pastEvents"
+            :key="'past-' + event.id"
+            :event="event"
+            :index="index"
+          />
+        </div>
+      </section>
     </main>
   </q-page>
 </template>
@@ -734,7 +817,7 @@ onMounted(async () => {
     animation: none;
   }
 }
-/* Portada compacta: buscador dentro, para ver categorías y eventos sin bajar */
+
 .hero--compact {
   min-height: 0;
   padding-top: 36px;
@@ -837,11 +920,18 @@ onMounted(async () => {
   margin-top: 30px;
 }
 
+.past-rail {
+  padding-top: 24px;
+  border-top: 1px solid var(--border-color);
+  padding-bottom: 32px;
+}
+
 .ui-rail__head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
+  flex-wrap: wrap;
 }
 
 .ui-rail__title {

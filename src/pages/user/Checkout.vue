@@ -432,7 +432,8 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   gap: 18px;
   font-size: 14px;
-  color: var(--muted-ink);
+  /* La cabecera va sobre el degradado oscuro en ambos temas */
+  color: #dbe7ff;
 }
 
 .checkout-header__meta span {
@@ -514,7 +515,7 @@ onBeforeUnmount(() => {
 .ticket-selector__price {
   font-size: 18px;
   font-weight: 800;
-  color: var(--primary, #5138b9);
+  color: var(--brand-text);
   margin-top: 2px;
 }
 
@@ -570,7 +571,8 @@ onBeforeUnmount(() => {
   padding: 14px 16px;
   border-radius: 12px;
   border: 1px solid var(--line);
-  background: #ffffff;
+  background: var(--bg-primary);
+  color: var(--text-primary);
 }
 
 .buyer-box__avatar {

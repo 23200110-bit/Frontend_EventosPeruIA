@@ -40,7 +40,7 @@ body { background: #faf8ff; }
 :root[data-theme="dark"] body {
   background: #0f0d1b;
 }
-a { color: var(--brand); }
+a { color: var(--brand-text); }
 a:focus-visible { outline-color: var(--brand); }
 .topbar { background: #fff; color: var(--ink); border-color: var(--line); }
 .toolbar { min-height: 72px; }
@@ -49,7 +49,7 @@ a:focus-visible { outline-color: var(--brand); }
 .brand small { border-color: #cfc1ed; }
 .desktop-nav a { white-space: nowrap; }
 .desktop-nav .router-link-active, .mobile-links .router-link-active { font-weight: 700; }
-.eyebrow { color: var(--brand); margin-bottom: 10px; }
+.eyebrow { color: var(--brand-text); margin-bottom: 10px; }
 
 .hero, .auth-aside {
   background: radial-gradient(ellipse at 80% 25%, #6341b5 0%, transparent 55%),
@@ -69,7 +69,7 @@ a:focus-visible { outline-color: var(--brand); }
 .cover-1 { background: #f9e8ca; }
 .cover-2 { background: #f4dff0; }
 .cover-3 { background: #dceafa; }
-.event-info small { color: var(--brand); }
+.event-info small { color: var(--brand-text); }
 .event-info p, .muted, .auth-content > p, .footer { color: var(--muted-ink); }
 .empty { background: var(--wash); color: var(--muted-ink); }
 

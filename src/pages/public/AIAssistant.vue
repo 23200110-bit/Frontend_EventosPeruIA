@@ -178,7 +178,7 @@ async function send(value = chatState.value.draft) {
       </div>
       <q-btn
         outline
-        color="primary"
+        color="white"
         no-caps
         icon="add"
         label="Nueva conversación"

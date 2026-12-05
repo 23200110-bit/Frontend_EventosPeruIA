@@ -97,7 +97,7 @@ body {
   transition: background-color 0.3s ease, color 0.3s ease;
 }
 a {
-  color: var(--brand);
+  color: var(--brand-text);
   text-decoration: none;
 }
 h1, h2, h3, p { margin-top: 0; }
@@ -305,7 +305,7 @@ a:focus-visible { outline: 3px solid var(--brand); outline-offset: 4px; }
   padding: 22px;
 }
 .event-info small {
-  color: var(--brand);
+  color: var(--brand-text);
   font-size: 11px;
   font-weight: 600;
 }

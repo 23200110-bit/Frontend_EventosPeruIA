@@ -155,7 +155,7 @@ onMounted(loadMyEvents)
           outline
           rounded
           no-caps
-          color="primary"
+          color="white"
           icon="bar_chart"
           label="Reportes de ventas"
           :to="{ name: 'organizer-reports' }"
@@ -229,7 +229,8 @@ onMounted(loadMyEvents)
           no-caps
           :unelevated="activeTab === tab"
           :flat="activeTab !== tab"
-          :color="activeTab === tab ? 'primary' : 'grey-8'"
+          :color="activeTab === tab ? 'primary' : undefined"
+          :class="{ 'tab-pill--idle': activeTab !== tab }"
           :label="`${tab} (${tabCounts[tab]})`"
           @click="activeTab = tab"
         />
@@ -278,6 +279,11 @@ onMounted(loadMyEvents)
 </template>
 
 <style scoped>
+/* Pestañas sin seleccionar: legibles sobre el degradado en ambos temas */
+.tab-pill--idle {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--bg-primary) 70%, transparent);
+}
 .kpi-value {
   font-size: 1.7rem;
   font-weight: 700;
@@ -285,7 +291,7 @@ onMounted(loadMyEvents)
 }
 
 .kpi-value--brand {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .kpi-value--success {

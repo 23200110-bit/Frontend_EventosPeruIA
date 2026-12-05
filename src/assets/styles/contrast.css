@@ -1,0 +1,63 @@
+/* Ajustes de contraste (WCAG AA: 4.5:1 en texto normal) para el modo claro y el oscuro.
+   Se importa al final para tener prioridad sobre los estilos generales y los de Quasar. */
+
+:root {
+  --brand-text: #5038b9;      /* marca usada como color de texto */
+  --free-text: #0b7a53;       /* precio "Gratis" */
+  --danger-text: #b3261e;
+  --q-positive: #15803d;      /* verde de Quasar: blanco encima ahora se lee */
+}
+
+/* ---- Modo oscuro (elegido o por el sistema) ---- */
+.body--dark {
+  --brand: #7350ee;           /* fondo de botones: el texto blanco llega a 4.5:1 */
+  --brand-text: #b4a5ff;      /* texto morado legible sobre fondos oscuros */
+  --free-text: #4ade80;
+  --danger-text: #fca5a5;
+}
+.body--dark .text-primary { color: #b4a5ff !important; }
+.body--dark .text-positive { color: #4ade80 !important; }
+.body--dark .text-negative { color: #fca5a5 !important; }
+.body--dark .text-grey-7,
+.body--dark .text-grey-8 { color: #c5c0d8 !important; }
+.body--dark .q-btn--outline.text-primary::before,
+.body--dark .q-btn--outline.text-negative::before { border-color: currentColor; }
+
+/* Insignias doradas o amarillas: texto oscuro en vez de blanco */
+.q-badge.bg-secondary,
+.q-badge.bg-warning { color: #231b3c !important; }
+
+/* ---- Avisos de error y de éxito: fondo sólido para que se lean sobre el degradado ---- */
+.q-banner.error {
+  background: #fdecec !important;
+  border-color: #f3a6a6 !important;
+  color: #8f1d1d !important;
+}
+.q-banner.success {
+  background: #e7f7ee !important;
+  border-color: #8fd5ab !important;
+  color: #14532d !important;
+}
+.body--dark .q-banner.error {
+  background: #3b1219 !important;
+  border-color: #7f2a33 !important;
+  color: #fecaca !important;
+}
+.body--dark .q-banner.success {
+  background: #0f2e1d !important;
+  border-color: #23613d !important;
+  color: #bbf7d0 !important;
+}
+
+/* ---- Pie de página: fondo propio para no depender del degradado ---- */
+.footer {
+  background: var(--bg-primary);
+  border: 1px solid var(--border-color);
+  border-radius: 16px;
+  margin-bottom: 24px !important;
+}
+.footer,
+.footer span,
+.footer .brand { color: var(--text-secondary); }
+.footer .brand,
+.footer .brand small { color: var(--text-primary); }

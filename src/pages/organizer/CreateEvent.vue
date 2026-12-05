@@ -374,7 +374,7 @@ onMounted(init)
     <q-banner
       v-if="originalEvent?.estadoModeracion === 'Rechazado'"
       rounded
-      class="bg-red-1 text-negative"
+      class="error"
       style="margin-bottom: 16px;"
     >
       Un administrador no aprobó este evento.

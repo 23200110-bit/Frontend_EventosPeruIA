@@ -208,7 +208,7 @@ const canCancel = computed(() => {
   height: 72px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--brand) 15%, transparent);
-  color: var(--brand);
+  color: var(--brand-text);
   display: flex;
   align-items: center;
   justify-content: center;

@@ -765,7 +765,7 @@ onMounted(async () => {
 }
 
 .ui-cat .q-icon {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .ui-cat:hover {

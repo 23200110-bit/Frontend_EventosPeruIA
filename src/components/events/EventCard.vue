@@ -209,7 +209,7 @@ watch(
 }
 
 .ui-card-date {
-  color: var(--brand);
+  color: var(--brand-text);
   font-weight: 800;
   font-size: var(--fs-card-meta, 13px);
   letter-spacing: 0.04em;
@@ -258,7 +258,7 @@ watch(
 }
 
 .ui-card-price.is-free {
-  color: #12a372;
+  color: var(--free-text);
 }
 
 .ui-card-arrow {
@@ -268,7 +268,7 @@ watch(
 
 .ui-card:hover .ui-card-arrow {
   transform: translateX(3px);
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 @media (prefers-reduced-motion: reduce) {

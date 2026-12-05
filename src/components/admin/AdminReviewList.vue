@@ -104,15 +104,18 @@ defineExpose({ refresh: () => load() })
   gap: 16px;
   align-items: start;
   padding: 14px;
-  border: 1px solid #e3e0ef;
+  border: 1px solid var(--border-color);
   border-radius: 16px;
-  background: #fff;
+  background: var(--bg-primary);
+  color: var(--text-primary);
 }
 .review-img { width: 120px; height: 90px; object-fit: cover; border-radius: 12px; }
-.review-img--empty { display: grid; place-items: center; background: #f1eff8; color: #6b6585; }
-.review-body h3 { margin: 0 0 4px; font-size: 1.1rem; }
+.review-img--empty { display: grid; place-items: center; background: var(--bg-tertiary); color: var(--text-secondary); }
+.review-body h3 { margin: 0 0 4px; font-size: 1.1rem; color: var(--text-primary); }
+.review-body .muted { color: var(--text-secondary); }
 .review-desc {
   margin: 8px 0 0;
+  color: var(--text-primary);
   white-space: pre-line;
   display: -webkit-box;
   -webkit-line-clamp: 4;

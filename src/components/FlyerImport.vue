@@ -103,11 +103,11 @@ async function analyze(selected) {
   margin-bottom: 18px;
   border: 1px dashed #b9a8ff;
   border-radius: 14px;
-  background: #f6f3ff;
+  background: var(--bg-tertiary);
 }
 .flyer-import__head { display: flex; gap: 12px; align-items: flex-start; }
-.flyer-import__head p { margin: 4px 0 0; color: #6b6585; font-size: 14px; }
-.flyer-import__status { margin: 0; color: #4b3fb0; font-size: 14px; }
-.flyer-import__error { margin: 0; color: #b3261e; font-size: 14px; font-weight: 600; }
+.flyer-import__head p { margin: 4px 0 0; color: var(--text-secondary); font-size: 14px; }
+.flyer-import__status { margin: 0; color: var(--brand-text); font-size: 14px; }
+.flyer-import__error { margin: 0; color: var(--danger-text); font-size: 14px; font-weight: 600; }
 .flyer-import__preview { max-height: 160px; max-width: 100%; border-radius: 10px; justify-self: start; }
 </style>

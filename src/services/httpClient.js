@@ -1,8 +1,19 @@
 import { session, signOut } from '@/stores/authStore'
+import { OFFLINE_MESSAGE } from '@/stores/connectionStore'
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
+function offlineError() {
+  const error = new Error(OFFLINE_MESSAGE)
+  error.kind = 'offline'
+  return error
+}
+
+const isOffline = () => typeof navigator !== 'undefined' && navigator.onLine === false
+
 export async function api(path, { timeoutMs = 15000, responseType = 'json', ...options } = {}) {
+  // Sin internet no se intenta la petición: el mensaje es claro y no depende de qué falle detrás.
+  if (isOffline()) throw offlineError()
   const requestToken = session.token
   const requestUser = session.user
   const controller = new AbortController()
@@ -28,6 +39,8 @@ export async function api(path, { timeoutMs = 15000, responseType = 'json', ...o
     const data = response.status === 204 ? null : await response.json().catch(() => null)
 
     if (!response.ok) {
+      // El backend local respondió, pero el navegador perdió internet en el camino (Supabase, Gemini…).
+      if (response.status >= 500 && isOffline()) throw offlineError()
       if (
         response.status === 401 &&
         requestToken &&
@@ -56,6 +69,8 @@ export async function api(path, { timeoutMs = 15000, responseType = 'json', ...o
 
     return data
   } catch (error) {
+    if (error.kind === 'offline') throw error
+    if (isOffline() && (error.name === 'AbortError' || error instanceof TypeError)) throw offlineError()
     if (error.name === 'AbortError') {
       const late = new Error('No pudimos conectar a tiempo. Verifica tu conexión e inténtalo otra vez.')
       late.kind = 'timeout'

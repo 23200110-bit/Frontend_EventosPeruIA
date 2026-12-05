@@ -40,7 +40,7 @@ body { background: #faf8ff; }
 :root[data-theme="dark"] body {
   background: #0f0d1b;
 }
-a { color: var(--brand); }
+a { color: var(--brand-text); }
 a:focus-visible { outline-color: var(--brand); }
 .topbar { background: #fff; color: var(--ink); border-color: var(--line); }
 .toolbar { min-height: 72px; }
@@ -49,7 +49,7 @@ a:focus-visible { outline-color: var(--brand); }
 .brand small { border-color: #cfc1ed; }
 .desktop-nav a { white-space: nowrap; }
 .desktop-nav .router-link-active, .mobile-links .router-link-active { font-weight: 700; }
-.eyebrow { color: var(--brand); margin-bottom: 10px; }
+.eyebrow { color: var(--brand-text); margin-bottom: 10px; }
 
 .hero, .auth-aside {
   background: radial-gradient(ellipse at 80% 25%, #6341b5 0%, transparent 55%),
@@ -69,7 +69,7 @@ a:focus-visible { outline-color: var(--brand); }
 .cover-1 { background: #f9e8ca; }
 .cover-2 { background: #f4dff0; }
 .cover-3 { background: #dceafa; }
-.event-info small { color: var(--brand); }
+.event-info small { color: var(--brand-text); }
 .event-info p, .muted, .auth-content > p, .footer { color: var(--muted-ink); }
 .empty { background: var(--wash); color: var(--muted-ink); }
 
@@ -146,29 +146,6 @@ a:focus-visible { outline-color: var(--brand); }
   color: var(--muted-ink); font-size: 13px;
 }
 .assistant-catalog-reply p { margin: 4px 0 0; }
-.assistant-agent-status { color: #8b3d19 !important; font-weight: 700; }
-.assistant-controls { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-.assistant-admin-only {
-  padding: 4px 9px; border-radius: 20px; background: #fff1e8; color: #8b3d19;
-  font-size: 11px; font-weight: 700;
-}
-.assistant-agent-audit, .assistant-patch-card {
-  margin-top: 12px; padding: 14px; border: 1px solid var(--line); border-radius: 12px;
-  background: #fff;
-}
-.assistant-agent-audit h2, .assistant-patch-card h3 { margin: 0 0 9px; font-size: 15px; }
-.assistant-agent-audit ol { margin: 0; padding-left: 22px; }
-.assistant-agent-audit li { margin-top: 6px; overflow-wrap: anywhere; }
-.assistant-patch-card dl {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 5px 12px; margin: 0 0 10px;
-}
-.assistant-patch-card dt { color: var(--muted-ink); font-weight: 700; }
-.assistant-patch-card dd { margin: 0; overflow-wrap: anywhere; }
-.assistant-patch-card pre {
-  max-height: 360px; overflow: auto; margin: 10px 0 0; padding: 12px;
-  border-radius: 8px; background: #f5f4f1; font-size: 12px; white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
 .assistant-events { display: grid; gap: 8px; margin-top: 10px; }
 .assistant-event {
   display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px;

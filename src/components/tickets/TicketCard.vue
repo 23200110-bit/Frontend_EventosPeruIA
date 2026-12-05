@@ -309,7 +309,7 @@ const showAlreadyReviewed = computed(
 
 .ticket-card__btn {
   background: color-mix(in srgb, var(--brand) 15%, transparent);
-  color: var(--brand);
+  color: var(--brand-text);
   border-radius: 999px;
   padding: 6px 16px;
   font-weight: 700;

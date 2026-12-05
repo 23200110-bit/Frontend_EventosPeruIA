@@ -94,7 +94,7 @@
   padding: 0 20px;
   margin-right: 8px;
   background: #fff;
-  color: var(--brand);
+  color: var(--brand-text);
   font-weight: 700;
 }
 .panel-page .q-tab--active,

@@ -50,7 +50,7 @@
   font-weight: 700;
   letter-spacing: 1px;
   text-transform: uppercase;
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .text-muted {
@@ -106,7 +106,7 @@
 
 .badge-info {
   background: color-mix(in srgb, var(--brand) 15%, transparent);
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 /* ---- Responsive Grid ---- */
@@ -262,7 +262,7 @@ button:focus-visible {
 
 .nav-pill--active {
   background: var(--bg-primary);
-  color: var(--brand);
+  color: var(--brand-text);
   box-shadow: 0 2px 8px color-mix(in srgb, var(--text-primary) 8%, transparent);
 }
 
@@ -345,7 +345,7 @@ button:focus-visible {
 
 /* ---- Spinner/Loading ---- */
 .q-spinner {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 /* ---- Transitions ---- */

@@ -10,6 +10,13 @@ import { limaDayKey } from '@/utils/formatters'
 
 const route = useRoute()
 const router = useRouter()
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '')
+
+const exploreCoverStyle = supabaseUrl
+  ? {
+      '--explore-cover': `url("${supabaseUrl}/storage/v1/object/public/eventos-portadas/Portadaeventos.jpg")`
+    }
+  : undefined
 
 const LOAD_EVENTS_FAILED = 'No pudimos cargar los eventos a tiempo. Verifica tu conexión e inténtalo otra vez.'
 
@@ -398,160 +405,164 @@ onMounted(async () => {
 
 <template>
   <q-page class="explore-page">
-    <section class="hero hero--compact">
-      <div class="hero-copy">
-        <div class="eyebrow">TU CIUDAD TIENE MUCHO QUE CONTAR</div>
-        <h1>Sal de la rutina. <em>Encuentra tu próximo plan.</em></h1>
-        <p>Conciertos, talleres, ferias y experiencias locales cerca de ti.</p>
+    <div class="explore-cover" :style="exploreCoverStyle">
+      <section class="hero hero--compact">
+        <div class="hero-copy">
+          <div class="eyebrow">TU CIUDAD TIENE MUCHO QUE CONTAR</div>
+          <h1>Sal de la rutina. <em>Encuentra tu próximo plan.</em></h1>
+          <p>Conciertos, talleres, ferias y experiencias locales cerca de ti.</p>
 
-        <!-- Buscador dual: evento + ciudad -->
-        <q-form class="ui-search" role="search" @submit="search()">
-          <q-input
-            v-model="filter.query"
-            outlined
-            rounded
-            clearable
-            class="ui-search__query"
-            placeholder="Busca artista, evento o sala"
-            aria-label="Buscar por artista, evento o sala"
-          >
-            <template #prepend><q-icon name="search" /></template>
-          </q-input>
-          <q-select
-            :model-value="filter.city || null"
-            outlined
-            rounded
-            use-input
-            fill-input
-            hide-selected
-            clearable
-            input-debounce="0"
-            new-value-mode="add-unique"
-            :options="cityOptions"
-            class="ui-search__city"
-            placeholder="Ciudad"
-            aria-label="Ciudad"
-            @filter="filterCities"
-            @input-value="setCity"
-            @update:model-value="setCity"
-          >
-            <template #prepend><q-icon name="place" /></template>
-          </q-select>
-          <q-btn
-            type="submit"
-            color="primary"
-            unelevated
-            rounded
-            no-caps
-            label="Buscar"
-            icon="search"
-            :loading="busy"
-            class="ui-search__btn"
-          />
-        </q-form>
-      </div>
-      <div class="hero-art" aria-hidden="true">
-        <span class="orbit one"></span>
-        <span class="orbit two"></span>
-        <div class="ticket-art">
-          <small>LA MEJOR ENTRADA</small>
-          <strong>A un buen<br />recuerdo.</strong>
-          <div class="ticket-line"></div>
-          <span>ENCUENTRA · CONECTA · DISFRUTA</span>
+          <!-- Buscador dual: evento + ciudad -->
+          <q-form class="ui-search" role="search" @submit="search()">
+            <q-input
+              v-model="filter.query"
+              outlined
+              rounded
+              clearable
+              class="ui-search__query"
+              placeholder="Busca artista, evento o sala"
+              aria-label="Buscar por artista, evento o sala"
+            >
+              <template #prepend><q-icon name="search" /></template>
+            </q-input>
+            <q-select
+              :model-value="filter.city || null"
+              outlined
+              rounded
+              use-input
+              fill-input
+              hide-selected
+              clearable
+              input-debounce="0"
+              new-value-mode="add-unique"
+              :options="cityOptions"
+              class="ui-search__city"
+              placeholder="Ciudad"
+              aria-label="Ciudad"
+              @filter="filterCities"
+              @input-value="setCity"
+              @update:model-value="setCity"
+            >
+              <template #prepend><q-icon name="place" /></template>
+            </q-select>
+            <q-btn
+              type="submit"
+              color="primary"
+              unelevated
+              rounded
+              no-caps
+              label="Buscar"
+              icon="search"
+              :loading="busy"
+              class="ui-search__btn"
+            />
+          </q-form>
         </div>
-        <span class="star">✳</span>
-      </div>
-    </section>
+        <div class="hero-art" aria-hidden="true">
+          <span class="orbit one"></span>
+          <span class="orbit two"></span>
+          <div class="ticket-art">
+            <small>LA MEJOR ENTRADA</small>
+            <strong>A un buen<br />recuerdo.</strong>
+            <div class="ticket-line"></div>
+            <span>ENCUENTRA · CONECTA · DISFRUTA</span>
+          </div>
+          <span class="star">✳</span>
+        </div>
+      </section>
 
-    <main class="container">
-      <!-- Categorías visibles -->
-      <nav v-if="categories.length" class="ui-cats" aria-label="Categorías">
-        <button
-          type="button"
-          class="ui-cat"
-          :class="{ 'is-active': !filter.categoryId }"
-          :aria-pressed="!filter.categoryId"
-          @click="setCategory(null)"
-        >
-          <q-icon name="apps" size="22px" aria-hidden="true" />
-          <span>Todo</span>
-        </button>
-        <button
-          v-for="c in categories"
-          :key="c.id"
-          type="button"
-          class="ui-cat"
-          :class="{ 'is-active': filter.categoryId === c.id }"
-          :aria-pressed="filter.categoryId === c.id"
-          @click="setCategory(filter.categoryId === c.id ? null : c.id)"
-        >
-          <q-icon :name="categoryIcon(c.name)" size="22px" aria-hidden="true" />
-          <span>{{ c.name }}</span>
-        </button>
-      </nav>
+      <div class="container explore-cover__filters">
+        <!-- Categorías visibles (estilo Joinnus/Eventbrite) -->
+        <nav v-if="categories.length" class="ui-cats" aria-label="Categorías">
+          <button
+            type="button"
+            class="ui-cat"
+            :class="{ 'is-active': !filter.categoryId }"
+            :aria-pressed="!filter.categoryId"
+            @click="setCategory(null)"
+          >
+            <q-icon name="apps" size="22px" aria-hidden="true" />
+            <span>Todo</span>
+          </button>
+          <button
+            v-for="c in categories"
+            :key="c.id"
+            type="button"
+            class="ui-cat"
+            :class="{ 'is-active': filter.categoryId === c.id }"
+            :aria-pressed="filter.categoryId === c.id"
+            @click="setCategory(filter.categoryId === c.id ? null : c.id)"
+          >
+            <q-icon :name="categoryIcon(c.name)" size="22px" aria-hidden="true" />
+            <span>{{ c.name }}</span>
+          </button>
+        </nav>
 
-      <!-- Filtros rápidos -->
-      <div class="ui-pills" role="toolbar" aria-label="Filtros rápidos">
-        <button
-          type="button"
-          class="ui-pill"
-          :class="{ 'is-active': quick.when === 'today' }"
-          :aria-pressed="quick.when === 'today'"
-          @click="setWhen('today')"
-        >
-          Hoy
-        </button>
-        <button
-          type="button"
-          class="ui-pill"
-          :class="{ 'is-active': quick.when === 'weekend' }"
-          :aria-pressed="quick.when === 'weekend'"
-          @click="setWhen('weekend')"
-        >
-          Este fin de semana
-        </button>
+        <!-- Filtros rápidos -->
+        <div class="ui-pills" role="toolbar" aria-label="Filtros rápidos">
+          <button
+            type="button"
+            class="ui-pill"
+            :class="{ 'is-active': quick.when === 'today' }"
+            :aria-pressed="quick.when === 'today'"
+            @click="setWhen('today')"
+          >
+            Hoy
+          </button>
+          <button
+            type="button"
+            class="ui-pill"
+            :class="{ 'is-active': quick.when === 'weekend' }"
+            :aria-pressed="quick.when === 'weekend'"
+            @click="setWhen('weekend')"
+          >
+            Este fin de semana
+          </button>
 
-        <button type="button" class="ui-pill" :class="{ 'is-active': quick.when === 'range' }">
-          <q-icon name="calendar_month" size="16px" aria-hidden="true" />
-          {{ datesLabel }}
-          <q-icon name="expand_more" size="16px" aria-hidden="true" />
-          <q-menu anchor="bottom left" self="top left" :offset="[0, 8]">
-            <div class="ui-dates">
-              <q-input v-model="dateDraft.from" outlined dense type="date" label="Desde" stack-label />
-              <q-input v-model="dateDraft.to" outlined dense type="date" label="Hasta" stack-label :min="dateDraft.from" />
-              <div class="ui-dates__actions">
-                <q-btn v-close-popup flat no-caps label="Quitar" @click="clearDates" />
-                <q-btn v-close-popup unelevated rounded no-caps color="primary" label="Aplicar" @click="applyDates" />
+          <button type="button" class="ui-pill" :class="{ 'is-active': quick.when === 'range' }">
+            <q-icon name="calendar_month" size="16px" aria-hidden="true" />
+            {{ datesLabel }}
+            <q-icon name="expand_more" size="16px" aria-hidden="true" />
+            <q-menu anchor="bottom left" self="top left" :offset="[0, 8]">
+              <div class="ui-dates">
+                <q-input v-model="dateDraft.from" outlined dense type="date" label="Desde" stack-label />
+                <q-input v-model="dateDraft.to" outlined dense type="date" label="Hasta" stack-label :min="dateDraft.from" />
+                <div class="ui-dates__actions">
+                  <q-btn v-close-popup flat no-caps label="Quitar" @click="clearDates" />
+                  <q-btn v-close-popup unelevated rounded no-caps color="primary" label="Aplicar" @click="applyDates" />
+                </div>
               </div>
-            </div>
-          </q-menu>
-        </button>
+            </q-menu>
+          </button>
 
-        <button type="button" class="ui-pill" :class="{ 'is-active': quick.price }">
-          <q-icon name="sell" size="16px" aria-hidden="true" />
-          {{ priceLabel }}
-          <q-icon name="expand_more" size="16px" aria-hidden="true" />
-          <q-menu anchor="bottom left" self="top left" :offset="[0, 8]" auto-close>
-            <q-list style="min-width: 180px">
-              <q-item
-                v-for="p in PRICE_OPTIONS"
-                :key="p.value || 'all'"
-                clickable
-                :active="quick.price === p.value"
-                @click="setPrice(p.value)"
-              >
-                <q-item-section>{{ p.label }}</q-item-section>
-              </q-item>
-            </q-list>
-          </q-menu>
-        </button>
+          <button type="button" class="ui-pill" :class="{ 'is-active': quick.price }">
+            <q-icon name="sell" size="16px" aria-hidden="true" />
+            {{ priceLabel }}
+            <q-icon name="expand_more" size="16px" aria-hidden="true" />
+            <q-menu anchor="bottom left" self="top left" :offset="[0, 8]" auto-close>
+              <q-list style="min-width: 180px">
+                <q-item
+                  v-for="p in PRICE_OPTIONS"
+                  :key="p.value || 'all'"
+                  clickable
+                  :active="quick.price === p.value"
+                  @click="setPrice(p.value)"
+                >
+                  <q-item-section>{{ p.label }}</q-item-section>
+                </q-item>
+              </q-list>
+            </q-menu>
+          </button>
 
-        <button v-if="hasFilters" type="button" class="ui-pill ui-pill--ghost" @click="clear">
-          <q-icon name="close" size="16px" aria-hidden="true" />
-          Limpiar
-        </button>
+          <button v-if="hasFilters" type="button" class="ui-pill ui-pill--ghost" @click="clear">
+            <q-icon name="close" size="16px" aria-hidden="true" />
+            Limpiar
+          </button>
+        </div>
       </div>
+    </div>
 
+    <main class="container explore-results">
       <q-banner v-if="dateError" class="error" role="alert">{{ dateError }}</q-banner>
 
       <LoadError v-if="error" :message="error" :busy="busy" @retry="search(false)" />
@@ -626,6 +637,34 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.explore-cover {
+  background-image:
+    linear-gradient(
+      90deg,
+      rgb(10 9 24 / 74%) 0%,
+      rgb(10 9 24 / 40%) 53%,
+      rgb(10 9 24 / 12%) 100%
+    ),
+    var(--explore-cover, none);
+  background-size: cover;
+  background-position: center, center 55%;
+  background-repeat: no-repeat;
+}
+
+.explore-cover__filters {
+  padding-bottom: 24px;
+}
+
+.explore-results {
+  padding-top: 16px;
+}
+
+@media (max-width: 640px) {
+  .explore-cover {
+    background-position: center, 64% center;
+  }
+}
+
 .ui-search {
   display: grid;
   grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) auto;
@@ -812,6 +851,11 @@ onMounted(async () => {
   align-self: flex-start;
 }
 
+.hero--compact .hero-art .orbit {
+  border-color: rgb(255 255 255 / 48%);
+  border-width: 2px;
+}
+
 /* Categorías */
 .ui-cats {
   display: flex;
@@ -848,7 +892,7 @@ onMounted(async () => {
 }
 
 .ui-cat .q-icon {
-  color: var(--brand);
+  color: var(--brand-text);
 }
 
 .ui-cat:hover {

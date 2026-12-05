@@ -8,6 +8,17 @@ import { googleClientId, renderGoogleButton } from '@/utils/googleSignIn'
 
 const route = useRoute()
 const router = useRouter()
+
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL?.trim().replace(/\/+$/, '')
+
+const authCoverUrl = supabaseUrl
+  ? `${supabaseUrl}/storage/v1/object/public/eventos-portadas/Portadaeventos.jpg`
+  : ''
+
+const authCoverStyle = authCoverUrl
+  ? { '--auth-cover-image': `url("${authCoverUrl}")` }
+  : undefined
+
 const register = computed(() => route.path === '/registro')
 const firstName = ref('')
 const lastName = ref('')
@@ -106,7 +117,11 @@ async function submit() {
 
 <template>
   <q-page class="auth-page">
-    <aside class="auth-aside">
+    <aside
+      class="auth-aside"
+      :class="{ 'auth-aside--cover': authCoverUrl }"
+      :style="authCoverStyle"
+    >
       <div class="auth-badge"><q-icon name="auto_awesome" /> Eventos en Perú</div>
       <h1>Tu próximo plan <em>empieza aquí.</em></h1>
       <p>Encuentra conciertos, talleres y experiencias cerca de ti.</p>
@@ -242,4 +257,19 @@ async function submit() {
 .auth-divider { display: flex; align-items: center; gap: 12px; color: var(--text-secondary); font-size: 13px; margin-bottom: 14px; }
 .auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--border-color); }
 .auth-google-btn { display: flex; justify-content: center; min-height: 44px; }
+
+.auth-aside.auth-aside--cover {
+  background-color: #0a1430;
+  background-image:
+    linear-gradient(
+      90deg,
+      rgb(5 12 33 / 88%) 0%,
+      rgb(5 12 33 / 68%) 45%,
+      rgb(5 12 33 / 25%) 100%
+    ),
+    var(--auth-cover-image);
+  background-size: cover;
+  background-position: center, 62% center;
+  background-repeat: no-repeat;
+}
 </style>
